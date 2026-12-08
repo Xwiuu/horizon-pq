@@ -35,6 +35,7 @@ const ROOT_USAGE: &str = "\
 Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
+       horizon-pq risk <COMMAND>
 ";
 
 const LIMITATIONS: &str = "
