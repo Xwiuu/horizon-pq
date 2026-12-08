@@ -3,9 +3,12 @@
 //! applies one fixed stream scenario (spec HPQ-S05).
 
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStrExt;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::{escape, radar};
 
@@ -52,6 +55,15 @@ const LATENCY: Duration = Duration::from_millis(50);
 const CHUNK: usize = 32;
 /// Client-to-server bytes allowed by the byte-budget scenario.
 const BYTE_BUDGET: usize = 1024;
+/// Hard limit on forwarded bytes per direction.
+const RELAY_LIMIT: usize = 65_536;
+/// Limit on connecting to the laboratory server.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a relay read blocks before the deadline is checked again.
+const READ_TIMEOUT: Duration = Duration::from_millis(50);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How often the relay listener is checked for its client.
+const POLL: Duration = Duration::from_millis(10);
 
 /// Largest accepted `--runs` value.
 const MAX_RUNS: u8 = 20;
@@ -254,6 +266,203 @@ fn outcome(
         Some(group) => Outcome::GroupMismatch(group.name.to_owned()),
         None => Outcome::GroupMismatch(escape(evidence.group)),
     }
+}
+
+/// Bytes written to a destination and the write calls that wrote them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Traffic {
+    bytes: usize,
+    writes: usize,
+}
+
+/// What the relay observed on one connection.
+#[derive(Debug)]
+struct Relayed {
+    client_to_server: Traffic,
+    server_to_client: Traffic,
+    injected: Option<&'static str>,
+    /// From accepting the client until both directions ended.
+    duration: Duration,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RelayFailure {
+    NoClient,
+    Upstream,
+    Limit,
+    Deadline,
+}
+
+/// The relay listener: IPv4 loopback only, on a port the kernel chooses.
+fn bind_relay() -> io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+}
+
+/// Why a direction ended the whole connection.
+enum Abort {
+    Injected(&'static str),
+    Limit,
+    Deadline,
+}
+
+/// What both forwarding loops of one connection share.
+struct Connection<'a> {
+    client: TcpStream,
+    server: TcpStream,
+    scenario: Scenario,
+    deadline: Instant,
+    stop: &'a AtomicBool,
+}
+
+impl Connection<'_> {
+    /// Forwards one direction until its stream ends or the connection is
+    /// aborted; an abort shuts both sockets down.
+    fn forward(&self, direction: Direction) -> (Traffic, Option<Abort>) {
+        let (source, destination) = match direction {
+            Direction::ClientToServer => (&self.client, &self.server),
+            Direction::ServerToClient => (&self.server, &self.client),
+        };
+        let mut traffic = Traffic::default();
+        let abort = self.pump(source, destination, direction, &mut traffic);
+        if abort.is_some() {
+            // Fails only for a socket that is already disconnected.
+            let _ = self.client.shutdown(Shutdown::Both);
+            let _ = self.server.shutdown(Shutdown::Both);
+        }
+        (traffic, abort)
+    }
+
+    /// Moves bytes as the scenario says, without looking at them.
+    fn pump(
+        &self,
+        mut source: &TcpStream,
+        mut destination: &TcpStream,
+        direction: Direction,
+        traffic: &mut Traffic,
+    ) -> Option<Abort> {
+        let mut buffer = [0_u8; BUFFER];
+        loop {
+            if self.stop.load(Ordering::SeqCst) || Instant::now() >= self.deadline {
+                return Some(Abort::Deadline);
+            }
+            let length = match source.read(&mut buffer) {
+                Ok(0) => {
+                    // Fails only if the destination is already disconnected.
+                    let _ = destination.shutdown(Shutdown::Write);
+                    return None;
+                }
+                Ok(length) => length,
+                Err(error) if retry(&error) => continue,
+                Err(_) => return None,
+            };
+            let (delay, chunk) = match rule(self.scenario, direction, traffic.bytes, length) {
+                Action::Forward { delay, chunk } => (delay, chunk),
+                Action::Inject(reason) => return Some(Abort::Injected(reason)),
+            };
+            if traffic.bytes + length > RELAY_LIMIT {
+                return Some(Abort::Limit);
+            }
+            thread::sleep(delay);
+            for piece in buffer[..length].chunks(chunk) {
+                let mut unwritten = piece;
+                while !unwritten.is_empty() {
+                    match destination.write(unwritten) {
+                        Ok(0) => return None,
+                        Ok(written) => {
+                            traffic.bytes += written;
+                            traffic.writes += 1;
+                            unwritten = &unwritten[written..];
+                        }
+                        Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                        // Including a write that timed out.
+                        Err(_) => return None,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A read that only timed out or was interrupted.
+fn retry(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+    )
+}
+
+fn configure(stream: &TcpStream) -> io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(READ_TIMEOUT))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))
+}
+
+/// One connection from `listener`, polled until `deadline` or `stop`.
+fn accept_one(listener: &TcpListener, deadline: Instant, stop: &AtomicBool) -> Option<TcpStream> {
+    listener.set_nonblocking(true).ok()?;
+    loop {
+        match listener.accept() {
+            Ok((client, _)) => return Some(client),
+            Err(error) if retry(&error) => {}
+            Err(_) => return None,
+        }
+        if stop.load(Ordering::SeqCst) || Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(POLL);
+    }
+}
+
+/// Accepts one client on `listener`, closes the listener and forwards the
+/// byte stream to and from `server` under `scenario` until both directions
+/// end, `stop` is set or `deadline` passes.
+fn relay(
+    listener: TcpListener,
+    server: SocketAddr,
+    scenario: Scenario,
+    deadline: Instant,
+    stop: &AtomicBool,
+) -> Result<Relayed, RelayFailure> {
+    let client = accept_one(&listener, deadline, stop).ok_or(RelayFailure::NoClient)?;
+    let accepted = Instant::now();
+    drop(listener);
+    let timeout = CONNECT_TIMEOUT
+        .min(deadline.saturating_duration_since(accepted))
+        .max(Duration::from_millis(1));
+    let server =
+        TcpStream::connect_timeout(&server, timeout).map_err(|_| RelayFailure::Upstream)?;
+    configure(&client)
+        .and_then(|()| configure(&server))
+        .map_err(|_| RelayFailure::Upstream)?;
+    let connection = Connection {
+        client,
+        server,
+        scenario,
+        deadline,
+        stop,
+    };
+    let (up, down) = thread::scope(|scope| {
+        let up = scope.spawn(|| connection.forward(Direction::ClientToServer));
+        let down = connection.forward(Direction::ServerToClient);
+        // A forwarding loop has no panicking operation.
+        (up.join().expect("relay thread panicked"), down)
+    });
+    let duration = accepted.elapsed();
+    let mut injected = None;
+    for abort in [up.1, down.1].into_iter().flatten() {
+        match abort {
+            Abort::Injected(reason) => injected = Some(reason),
+            Abort::Limit => return Err(RelayFailure::Limit),
+            Abort::Deadline => return Err(RelayFailure::Deadline),
+        }
+    }
+    Ok(Relayed {
+        client_to_server: up.0,
+        server_to_client: down.0,
+        injected,
+        duration,
+    })
 }
 
 #[cfg(test)]
@@ -608,5 +817,216 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
             ),
             Outcome::VerificationFailed("provider verify code 7: bad\\u{1b}]0;t\\u{7}".to_owned())
         );
+    }
+
+    struct Peers {
+        client: TcpStream,
+        server: TcpStream,
+    }
+
+    /// Runs the relay between two plain TCP peers while `drive` uses them.
+    fn relayed(
+        scenario: Scenario,
+        limit: Duration,
+        drive: impl FnOnce(Peers),
+    ) -> Result<Relayed, RelayFailure> {
+        let upstream = TcpListener::bind("127.0.0.1:0").expect("bind server");
+        let listener = bind_relay().expect("bind relay");
+        let address = listener.local_addr().expect("relay address");
+        let server_address = upstream.local_addr().expect("server address");
+        let stop = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let relay = scope.spawn(|| {
+                let deadline = Instant::now() + limit;
+                relay(listener, server_address, scenario, deadline, &stop)
+            });
+            let client = TcpStream::connect(address).expect("connect");
+            let (server, _) = upstream.accept().expect("accept");
+            for stream in [&client, &server] {
+                let timeout = Some(Duration::from_secs(10));
+                stream.set_read_timeout(timeout).expect("timeout");
+            }
+            drive(Peers { client, server });
+            relay.join().expect("relay thread")
+        })
+    }
+
+    /// Everything readable until the end of the stream or a reset.
+    fn rest(mut stream: &TcpStream) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        if let Err(error) = stream.read_to_end(&mut bytes) {
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        }
+        bytes
+    }
+
+    fn exact(mut stream: &TcpStream, length: usize) -> Vec<u8> {
+        let mut bytes = vec![0; length];
+        stream.read_exact(&mut bytes).expect("read");
+        bytes
+    }
+
+    fn send(mut stream: &TcpStream, bytes: &[u8]) {
+        stream.write_all(bytes).expect("write");
+    }
+
+    fn finish(stream: &TcpStream) {
+        stream.shutdown(Shutdown::Write).expect("shutdown");
+    }
+
+    fn pattern(length: usize) -> Vec<u8> {
+        (0..length).map(|i| (i % 251) as u8).collect()
+    }
+
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// Sends 100 bytes up and 3000 down, checking they arrive unchanged.
+    fn exchange(scenario: Scenario) -> Relayed {
+        relayed(scenario, LIMIT, |peers| {
+            send(&peers.client, &pattern(100));
+            assert_eq!(exact(&peers.server, 100), pattern(100));
+            send(&peers.server, &pattern(3000));
+            assert_eq!(exact(&peers.client, 3000), pattern(3000));
+            finish(&peers.client);
+            assert_eq!(rest(&peers.server), b"");
+            finish(&peers.server);
+            assert_eq!(rest(&peers.client), b"");
+        })
+        .expect("relay")
+    }
+
+    #[test]
+    fn relay_listens_on_ipv4_loopback_only() {
+        let listener = bind_relay().expect("bind");
+        let address = listener.local_addr().expect("address");
+        assert_eq!(address.ip(), std::net::Ipv4Addr::LOCALHOST);
+        assert_ne!(address.port(), 0);
+    }
+
+    #[test]
+    fn baseline_forwards_both_directions_unchanged_and_counts_them() {
+        let relayed = exchange(Scenario::Baseline);
+        assert_eq!(relayed.client_to_server.bytes, 100);
+        assert_eq!(relayed.server_to_client.bytes, 3000);
+        assert!((1..=100).contains(&relayed.client_to_server.writes));
+        assert!((1..=3000).contains(&relayed.server_to_client.writes));
+        assert_eq!(relayed.injected, None);
+    }
+
+    #[test]
+    fn chunking_writes_at_most_32_bytes_per_call() {
+        let relayed = exchange(Scenario::Chunking);
+        assert_eq!(relayed.client_to_server.bytes, 100);
+        assert_eq!(relayed.server_to_client.bytes, 3000);
+        assert!(relayed.client_to_server.writes >= 100_usize.div_ceil(32));
+        assert!(relayed.server_to_client.writes >= 3000_usize.div_ceil(32));
+    }
+
+    #[test]
+    fn latency_delays_each_forwarded_read() {
+        // Two request-response steps: at least two delayed reads in sequence.
+        let relayed = exchange(Scenario::Latency);
+        assert!(
+            relayed.duration >= Duration::from_millis(100),
+            "{relayed:?}"
+        );
+        assert_eq!(relayed.client_to_server.bytes, 100);
+        assert_eq!(relayed.server_to_client.bytes, 3000);
+    }
+
+    #[test]
+    fn byte_budget_forwards_1024_bytes_and_stops_at_the_1025th() {
+        let relayed = relayed(Scenario::ByteBudget, LIMIT, |peers| {
+            send(&peers.server, b"hello");
+            assert_eq!(exact(&peers.client, 5), b"hello");
+            send(&peers.client, &pattern(1024));
+            assert_eq!(exact(&peers.server, 1024), pattern(1024));
+            send(&peers.client, b"x");
+            assert_eq!(rest(&peers.server), b"");
+            assert_eq!(rest(&peers.client), b"");
+        })
+        .expect("relay");
+        assert_eq!(relayed.client_to_server.bytes, 1024);
+        assert_eq!(relayed.server_to_client.bytes, 5);
+        assert_eq!(
+            relayed.injected,
+            Some("byte budget of 1024 bytes client to server exceeded")
+        );
+    }
+
+    #[test]
+    fn disconnect_forwards_no_server_byte() {
+        let relayed = relayed(Scenario::Disconnect, LIMIT, |peers| {
+            send(&peers.client, b"ping");
+            assert_eq!(exact(&peers.server, 4), b"ping");
+            send(&peers.server, b"pong");
+            assert_eq!(rest(&peers.client), b"");
+        })
+        .expect("relay");
+        assert_eq!(relayed.client_to_server.bytes, 4);
+        assert_eq!(relayed.server_to_client, Traffic::default());
+        assert_eq!(
+            relayed.injected,
+            Some("disconnected at the first server data")
+        );
+    }
+
+    #[test]
+    fn forwarding_beyond_65536_bytes_is_a_laboratory_failure() {
+        let at_limit = relayed(Scenario::Baseline, LIMIT, |peers| {
+            send(&peers.server, &pattern(65_536));
+            assert_eq!(exact(&peers.client, 65_536), pattern(65_536));
+            finish(&peers.server);
+            finish(&peers.client);
+        });
+        assert_eq!(at_limit.expect("relay").server_to_client.bytes, 65_536);
+        let over = relayed(Scenario::Baseline, LIMIT, |peers| {
+            send(&peers.server, &pattern(65_537));
+            assert!(rest(&peers.client).len() <= 65_536);
+        });
+        assert_eq!(over.unwrap_err(), RelayFailure::Limit);
+    }
+
+    #[test]
+    fn silent_peers_hit_the_deadline_and_are_disconnected() {
+        let result = relayed(Scenario::Baseline, Duration::from_millis(300), |peers| {
+            assert_eq!(rest(&peers.client), b"");
+            assert_eq!(rest(&peers.server), b"");
+        });
+        assert_eq!(result.unwrap_err(), RelayFailure::Deadline);
+    }
+
+    #[test]
+    fn missing_client_unreachable_server_and_stop_are_failures() {
+        let unused = || {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.local_addr().expect("address")
+        };
+        let go = AtomicBool::new(false);
+        let soon = || Instant::now() + Duration::from_millis(100);
+        let none = relay(
+            bind_relay().expect("bind"),
+            unused(),
+            Scenario::Baseline,
+            soon(),
+            &go,
+        );
+        assert_eq!(none.unwrap_err(), RelayFailure::NoClient);
+
+        let stopped = relay(
+            bind_relay().expect("bind"),
+            unused(),
+            Scenario::Baseline,
+            Instant::now() + LIMIT,
+            &AtomicBool::new(true),
+        );
+        assert_eq!(stopped.unwrap_err(), RelayFailure::NoClient);
+
+        let listener = bind_relay().expect("bind");
+        let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
+        let refused = relay(listener, unused(), Scenario::Baseline, soon(), &go);
+        assert_eq!(refused.unwrap_err(), RelayFailure::Upstream);
+        client.set_read_timeout(Some(LIMIT)).expect("timeout");
+        assert_eq!(rest(&client), b"");
     }
 }
