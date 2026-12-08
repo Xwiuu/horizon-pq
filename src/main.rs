@@ -1,4 +1,5 @@
 mod discovery;
+mod radar;
 mod registry;
 mod risk;
 

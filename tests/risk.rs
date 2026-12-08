@@ -47,11 +47,13 @@ Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
+       horizon-pq radar <COMMAND>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
   scan       Find textual algorithm references in local source files
   risk       Assess HNDL migration-planning indicators for a scenario
+  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
 
 Options:
   --help     Print help and exit
