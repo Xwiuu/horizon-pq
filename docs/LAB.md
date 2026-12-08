@@ -116,8 +116,8 @@ are configured with the single requested group, so no fallback is possible.
 handshake before the server has processed the client's last message.
 
 A **laboratory failure** is not an outcome: if a process cannot be started or
-does not finish, the relay cannot connect, a limit is exceeded or the
-certificates cannot be made, the command stops at once, prints no report and
+does not finish, the client cannot connect to the relay or the relay to the
+server, a limit is exceeded or the certificates cannot be made, the command stops at once, prints no report and
 exits 1.
 
 ## Comparability
@@ -174,7 +174,8 @@ changes the server-to-client count by a byte or two.
 
 The command creates one directory
 `<TMPDIR or /tmp>/horizon-pq-lab-<pid>-<k>` with mode `0700`, never reusing or
-following an existing path. It holds the laboratory CA certificate, the
+following an existing path. A relative `TMPDIR` (or an empty one) is refused
+with `cannot create laboratory directory`. It holds the laboratory CA certificate, the
 server certificate and the server's private key (all valid one day, for this
 command only). The CA private key and the certificate request are deleted as
 soon as the server certificate is signed. No trust store is read or changed:
@@ -215,11 +216,18 @@ or security.
 - One client and server implementation (OpenSSL), one cipher suite
   negotiation and one certificate type (ECDSA P-256).
 - Authentication is classical; no post-quantum authentication is tested.
-- Other users of the same host can connect to the loopback ports while an
-  attempt waits. They cannot produce a `VERIFIED` result, because the client
-  still verifies the laboratory certificate and group, but they can disturb an
-  attempt, including causing an injected termination that the real client had
-  no part in. Run it on a host you do not share with untrusted users.
+- Other local processes, including other users', can connect to the loopback
+  ports while an attempt waits. They cannot produce a `VERIFIED` result,
+  because the client still verifies the laboratory certificate and group. If
+  one takes the relay's single connection and the client's own connection is
+  then refused, the command stops with the laboratory failure
+  `TLS client could not connect to the relay` (exit 1). **This detection has a
+  gap:** if the client connects in the moment before the relay closes its
+  listener (the listener is checked every 10 ms), the connection is first
+  queued and then reset, which looks like any other dropped connection. The
+  attempt is then judged by what the relay saw of the other process, and can
+  be reported as `INJECTED_TERMINATION` or `HANDSHAKE_FAILED`. Run the
+  laboratory on a host you do not share with untrusted users.
 - Sources: [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) (TLS 1.3),
   [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024) (`X25519MLKEM768`,
   0x11EC), the IANA TLS Supported Groups registry (`x25519`, 0x001D), RFC 9293
