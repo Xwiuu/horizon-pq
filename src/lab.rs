@@ -2,16 +2,23 @@
 //! local OpenSSL server and client on IPv4 loopback, through a relay that
 //! applies one fixed stream scenario (spec HPQ-S05).
 
-use std::ffi::OsString;
+use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
+use std::fs::{self, DirBuilder};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::{self, Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::{escape, radar};
+use crate::escape;
+use crate::radar::{self, Failure};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
@@ -70,6 +77,15 @@ Measurement notes:
   - Relay writes are write calls; TCP may merge or split them, so they are not packets or IP fragments.
   - Loopback on one host with a small sample: no network latency, statistical significance or production compatibility is implied.
 ";
+
+/// Limit on one `lab compare`, from its start.
+const OVERALL_DEADLINE: Duration = Duration::from_secs(120);
+const OVERALL_EXCEEDED: &str = "laboratory deadline of 120 seconds exceeded";
+/// Limit on one attempt, and within it on server readiness.
+const ATTEMPT_DEADLINE: Duration = Duration::from_secs(15);
+const READY_DEADLINE: Duration = Duration::from_secs(5);
+/// Limit on a certificate command and on the client.
+const STEP_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Relay buffer, one per direction.
 const BUFFER: usize = 16_384;
@@ -632,10 +648,312 @@ fn render_group(out: &mut String, group: &Compared, attempts: &[Attempt]) {
     };
 }
 
+/// A laboratory that ran to the end: its report and how many attempts were
+/// neither verified nor ended by the scenario.
+pub struct Comparison {
+    pub report: String,
+    pub unexpected: usize,
+}
+
+/// A private directory for the laboratory certificates, removed on drop.
+struct LabDirectory(PathBuf);
+
+impl LabDirectory {
+    /// The first `horizon-pq-lab-<pid>-<k>` below `base` that does not exist.
+    fn create(base: &Path) -> Option<Self> {
+        (0..100)
+            .map(|k| base.join(format!("horizon-pq-lab-{}-{k}", process::id())))
+            // Not recursive: fails for anything already there, links included.
+            .find(|path| DirBuilder::new().mode(0o700).create(path).is_ok())
+            .map(Self)
+    }
+
+    fn file(&self, name: &str) -> OsString {
+        self.0.join(name).into_os_string()
+    }
+}
+
+impl Drop for LabDirectory {
+    fn drop(&mut self) {
+        // Nothing useful can be done about a failure while returning.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn arguments<const N: usize>(args: [&str; N]) -> Vec<OsString> {
+    args.map(OsString::from).to_vec()
+}
+
+/// A CA and a server certificate for 127.0.0.1 in `directory`; `None` if the
+/// provider did not produce them.
+fn create_certificates(provider: &Path, directory: &LabDirectory, overall: Instant) -> Option<()> {
+    let run = |args: Vec<OsString>| {
+        let limit = STEP_DEADLINE.min(overall.saturating_duration_since(Instant::now()));
+        radar::run_bounded(provider, &args, limit)
+            .ok()
+            .filter(|finished| finished.status.success())
+            .map(drop)
+    };
+    let file = |name| directory.file(name);
+
+    let mut ca = arguments(["req", "-x509", "-newkey", "ec"]);
+    ca.extend(arguments(["-pkeyopt", "ec_paramgen_curve:P-256", "-noenc"]));
+    ca.extend(["-keyout".into(), file("ca.key")]);
+    ca.extend(["-out".into(), file("ca.pem")]);
+    ca.extend(arguments([
+        "-days",
+        "1",
+        "-subj",
+        "/CN=HORIZON-PQ laboratory CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign",
+    ]));
+    run(ca)?;
+
+    let mut request = arguments(["req", "-newkey", "ec"]);
+    request.extend(arguments(["-pkeyopt", "ec_paramgen_curve:P-256", "-noenc"]));
+    request.extend(["-keyout".into(), file("server.key")]);
+    request.extend(["-out".into(), file("server.csr")]);
+    request.extend(arguments([
+        "-subj",
+        "/CN=HORIZON-PQ laboratory server",
+        "-addext",
+        "subjectAltName=IP:127.0.0.1",
+        "-addext",
+        "extendedKeyUsage=serverAuth",
+        "-addext",
+        "basicConstraints=critical,CA:FALSE",
+    ]));
+    run(request)?;
+
+    let mut sign = arguments(["x509", "-req"]);
+    sign.extend(["-in".into(), file("server.csr")]);
+    sign.extend(["-CA".into(), file("ca.pem")]);
+    sign.extend(["-CAkey".into(), file("ca.key")]);
+    sign.extend(arguments(["-set_serial", "1", "-days", "1"]));
+    sign.extend(arguments(["-copy_extensions", "copyall"]));
+    sign.extend(["-out".into(), file("server.pem")]);
+    run(sign)?;
+
+    // The CA key is never needed again.
+    fs::remove_file(file("ca.key")).ok()?;
+    fs::remove_file(file("server.csr")).ok()
+}
+
+/// A listening `s_server` for one connection, killed and reaped on drop.
+struct Server {
+    child: Child,
+    /// Held open because `s_server` exits at the end of its input.
+    stdin: Option<ChildStdin>,
+    reader: Option<JoinHandle<()>>,
+}
+
+impl Server {
+    /// The server and the port it announced before `deadline`.
+    fn start(
+        provider: &Path,
+        directory: &LabDirectory,
+        group: &str,
+        deadline: Instant,
+    ) -> Option<(Self, u16)> {
+        let mut args = arguments(["s_server", "-accept", "127.0.0.1:0", "-naccept", "1"]);
+        args.extend(["-cert".into(), directory.file("server.pem")]);
+        args.extend(["-key".into(), directory.file("server.key")]);
+        args.extend(arguments(["-tls1_3", "-groups", group]));
+        args.extend(arguments(["-num_tickets", "0", "-no_cache"]));
+        let mut child = process::Command::new(provider)
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let (sender, receiver) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let Some(mut stdout) = stdout else {
+                return;
+            };
+            // The receiver is gone only after readiness timed out.
+            let _ = sender.send(accept_port(&mut stdout));
+            // Keeps the server from blocking; a read error ends it too.
+            let _ = io::copy(&mut stdout, &mut io::sink());
+        });
+        let server = Self {
+            child,
+            stdin,
+            reader: Some(reader),
+        };
+        let wait = deadline.saturating_duration_since(Instant::now());
+        let port = receiver.recv_timeout(wait).ok()??;
+        Some((server, port))
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Both fail only if the child has already been reaped.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        drop(self.stdin.take());
+        if let Some(reader) = self.reader.take() {
+            // The reader has no panicking operation.
+            let _ = reader.join();
+        }
+    }
+}
+
+/// One server, relay and client; `Err` is why the laboratory failed. No
+/// process or thread outlives the call.
+fn attempt(
+    provider: &Path,
+    directory: &LabDirectory,
+    group: &str,
+    scenario: Scenario,
+    overall: Instant,
+) -> Result<Attempt, String> {
+    let start = Instant::now();
+    let deadline = overall.min(start + ATTEMPT_DEADLINE);
+    let (_server, port) = Server::start(
+        provider,
+        directory,
+        group,
+        deadline.min(start + READY_DEADLINE),
+    )
+    .ok_or("laboratory server did not start")?;
+    let listener = bind_relay().map_err(|_| "cannot open the relay listener")?;
+    let address = listener
+        .local_addr()
+        .map_err(|_| "cannot open the relay listener")?;
+
+    let mut args = arguments(["s_client", "-connect", &address.to_string(), "-4"]);
+    args.extend(arguments(["-noservername", "-verify_ip", "127.0.0.1"]));
+    args.extend(arguments(["-verify_return_error", "-tls1_3"]));
+    args.extend(arguments(["-groups", group, "-brief"]));
+    args.extend(["-CAfile".into(), directory.file("ca.pem")]);
+    args.extend(arguments(["-no-CApath", "-no-CAstore"]));
+
+    let stop = AtomicBool::new(false);
+    let upstream = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let (client, relayed) = thread::scope(|scope| {
+        let relaying = scope.spawn(|| relay(listener, upstream, scenario, deadline, &stop));
+        let limit = STEP_DEADLINE.min(deadline.saturating_duration_since(Instant::now()));
+        let client = radar::run_bounded(provider, &args, limit);
+        if client.is_err() {
+            stop.store(true, Ordering::SeqCst);
+        }
+        // The relay has no panicking operation.
+        (client, relaying.join().expect("relay thread panicked"))
+    });
+    let client = client.map_err(|failure| match failure {
+        Failure::Spawn => format!(
+            "cannot run TLS client '{}'",
+            escape(provider.as_os_str().as_bytes())
+        ),
+        Failure::Deadline => {
+            "TLS client did not finish within its deadline and was terminated".to_owned()
+        }
+        Failure::OutputLimit => format!(
+            "TLS client output exceeded {} bytes and was terminated",
+            radar::OUTPUT_LIMIT
+        ),
+    })?;
+    let relayed = relayed.map_err(|failure| match failure {
+        RelayFailure::NoClient => {
+            "relay received no client connection before the attempt deadline".to_owned()
+        }
+        RelayFailure::Upstream => "relay cannot connect to the laboratory server".to_owned(),
+        RelayFailure::Limit => {
+            format!("relay forwarding limit of {RELAY_LIMIT} bytes exceeded")
+        }
+        RelayFailure::Deadline => {
+            "laboratory connection did not finish within the attempt deadline".to_owned()
+        }
+    })?;
+    Ok(Attempt {
+        outcome: outcome(
+            group,
+            relayed.injected,
+            client.status.code(),
+            &client.stderr,
+        ),
+        duration_us: relayed.duration.as_micros(),
+        client_to_server: relayed.client_to_server,
+        server_to_client: relayed.server_to_client,
+    })
+}
+
+/// Runs the experiment with the `openssl` found in `search`, within `budget`.
+/// `Err` is the diagnostic without the `error: ` prefix.
+fn compare_within(
+    search: &OsStr,
+    scenario: Scenario,
+    runs: u8,
+    budget: Duration,
+) -> Result<Comparison, String> {
+    let start = Instant::now();
+    let overall = start + budget;
+    let in_time = || {
+        if Instant::now() < overall {
+            Ok(())
+        } else {
+            Err(OVERALL_EXCEEDED.to_owned())
+        }
+    };
+    // An expired budget explains whatever failed after it.
+    let failed = |reason: String| in_time().err().unwrap_or(reason);
+
+    let provider = radar::resolve_provider(search)
+        .ok_or("TLS provider not found: no 'openssl' executable on PATH")?;
+    in_time()?;
+    // The first step: its own 10 second limit is within the budget.
+    let version = radar::invoke(&provider, &["version".into()]).map_err(failed)?;
+    let line = radar::parse_version(&version.stdout)
+        .filter(|_| version.status.success())
+        .ok_or("unsupported TLS provider: OpenSSL 3.5.0 or later is required")?;
+
+    in_time()?;
+    let directory = LabDirectory::create(&env::temp_dir())
+        .ok_or_else(|| failed("cannot create laboratory directory".to_owned()))?;
+    create_certificates(&provider, &directory, overall)
+        .ok_or_else(|| failed("cannot create laboratory certificates".to_owned()))?;
+
+    let mut results = Results::default();
+    for run in 1..=runs {
+        for (group, attempts) in COMPARED.iter().zip(&mut results) {
+            in_time()?;
+            let finished = attempt(&provider, &directory, group.name, scenario, overall).map_err(
+                |reason| {
+                    failed(format!(
+                        "laboratory failure in {} attempt {run}: {reason}",
+                        group.name
+                    ))
+                },
+            )?;
+            attempts.push(finished);
+        }
+    }
+    let duration_ms = start.elapsed().as_millis();
+    Ok(Comparison {
+        report: render(scenario, runs, line, &results, duration_ms),
+        unexpected: unexpected(&results),
+    })
+}
+
+pub fn compare(scenario: Scenario, runs: u8) -> Result<Comparison, String> {
+    let search = env::var_os("PATH").unwrap_or_default();
+    compare_within(&search, scenario, runs, OVERALL_DEADLINE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn args(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
@@ -1331,5 +1649,71 @@ Measurement notes:
             let report = render(scenario, 1, b"v", &Default::default(), 0);
             assert!(report.contains(&format!("\nScenario rule: {rule}\n")));
         }
+    }
+
+    /// An empty directory under the system temporary directory.
+    fn scratch(name: &str) -> PathBuf {
+        let path = env::temp_dir().join(format!("hpq-lab-unit-{name}-{}", process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).expect("create scratch");
+        path
+    }
+
+    #[test]
+    fn laboratory_directory_is_private_new_and_removed_on_drop() {
+        let base = scratch("directory");
+        let name = |k| base.join(format!("horizon-pq-lab-{}-{k}", process::id()));
+        // Neither an existing directory nor a symbolic link is reused.
+        fs::create_dir(name(0)).expect("create");
+        let target = base.join("target");
+        fs::create_dir(&target).expect("create");
+        symlink(&target, name(1)).expect("symlink");
+
+        let directory = LabDirectory::create(&base).expect("directory");
+        assert_eq!(directory.0, name(2));
+        let mode = fs::metadata(&directory.0)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+        fs::write(directory.0.join("server.key"), "x").expect("write");
+        drop(directory);
+        assert!(!name(2).exists());
+        assert!(name(0).is_dir() && target.is_dir());
+        assert_eq!(fs::read_dir(&target).expect("read").count(), 0);
+        fs::remove_dir_all(&base).expect("remove");
+    }
+
+    #[test]
+    fn laboratory_directory_gives_up_after_100_names() {
+        let base = scratch("full");
+        for k in 0..100 {
+            let path = base.join(format!("horizon-pq-lab-{}-{k}", process::id()));
+            fs::create_dir(path).expect("create");
+        }
+        assert!(LabDirectory::create(&base).is_none());
+        assert_eq!(fs::read_dir(&base).expect("read").count(), 100);
+        fs::remove_dir_all(&base).expect("remove");
+    }
+
+    #[test]
+    fn an_exhausted_budget_is_the_overall_deadline() {
+        let search = env::var_os("PATH").expect("PATH");
+        let result = compare_within(&search, Scenario::Baseline, 1, Duration::ZERO);
+        assert_eq!(
+            result.err().as_deref(),
+            Some("laboratory deadline of 120 seconds exceeded")
+        );
+    }
+
+    #[test]
+    fn a_budget_that_runs_out_during_attempts_is_the_overall_deadline() {
+        // 20 delayed runs per group take far longer than this.
+        let search = env::var_os("PATH").expect("PATH");
+        let result = compare_within(&search, Scenario::Latency, 20, Duration::from_secs(1));
+        assert_eq!(
+            result.err().as_deref(),
+            Some("laboratory deadline of 120 seconds exceeded")
+        );
     }
 }
