@@ -12,25 +12,31 @@ src/main.rs         CLI: argument handling, rendering, escaping, exit codes
 src/registry.rs     static registry data and lookup (with unit tests)
 src/discovery.rs    scan traversal and matching (with unit tests)
 src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
+src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
+tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 ```
 
-The program is four source files: `main.rs` depends on `registry.rs`,
-`discovery.rs` and `risk.rs`; `discovery.rs` and `risk.rs` each depend on
-`registry.rs` and not on each other.
+The program is five source files: `main.rs` depends on `registry.rs`,
+`discovery.rs`, `risk.rs` and `radar.rs`; `discovery.rs` and `risk.rs` each
+depend on `registry.rs` and not on each other. `radar.rs` uses only the
+escaping function of `main.rs`; its component names are registry
+identifiers, which a unit test checks.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
 `--help`, `--version`, the `registry` command (`list`, `show`, `--help`),
-the `scan` command (`<DIRECTORY>`, `--help`) and the `risk` command
-(`assess`, `scan`, `--help`, and the scenario options). It renders registry
+the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
+(`assess`, `scan`, `--help`, and the scenario options) and the `radar`
+command (`probe`, `--help`). It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
-`scan` and `risk` diagnostics alike), writes results to stdout and errors to
+`scan`, `risk` and `radar` diagnostics alike), writes results to stdout and errors to
 stderr, and reports results through its exit code (0 success, 1 incomplete
-scan, unreadable directory or stdout write failure, 2 usage error). For
+scan, unreadable directory, failed probe or stdout write failure, 2 usage
+error). For
 `scan` and `risk scan`, one shared function validates the directory argument
 with `lstat` (never following its final component) before calling the
 discovery engine. The name, version and description it prints come from
@@ -58,6 +64,14 @@ arithmetic, the ordered rules R1 to R7 and their fixed rationale texts. It
 takes purposes and quantum classes only from the registry entry it is given
 and performs no I/O, printing or argument parsing.
 
+`src/radar.rs` implements the inspector described in [RADAR.md](RADAR.md):
+pure host and port validation, version and evidence parsing, exact-match
+group classification and report rendering, plus the only code that touches
+the system: resolving `openssl` on `PATH` and running it with fixed
+arguments, an empty environment, no shell, no input, a deadline and an
+output limit (two reader threads drain its pipes). It is written for this
+one provider; there is no provider abstraction.
+
 Data flow of `scan`:
 
 ```text
@@ -77,10 +91,20 @@ scan:   arguments -> main.rs (parse scenario, lstat check)
         -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
-There are no libraries, configuration files, network clients, subprocesses,
-threads or persistent state. The program does not write files; `scan` and
-`risk scan` only read files and directories below the directory they are
-given.
+Data flow of `radar probe`:
+
+```text
+arguments -> main.rs (parse) -> radar::probe -> CA file check -> resolve openssl
+          -> openssl version -> openssl s_client (network) -> parse evidence
+          -> classify -> render, escape -> main.rs -> stdout / stderr / exit code
+```
+
+There are no libraries, configuration files or persistent state, and the
+program does not write files. `registry`, `scan` and `risk` are offline and
+start no subprocess; `scan` and `risk scan` only read files and directories
+below the directory they are given. Only `radar probe` uses threads, a
+subprocess and, through it, the network; HORIZON-PQ itself contains no
+network or TLS code.
 
 ## Future module boundaries (conceptual only)
 
@@ -116,7 +140,9 @@ pinned through the committed `Cargo.lock`.
 
 ## Cryptographic providers
 
-HORIZON-PQ must not implement its own cryptographic primitives. When
+HORIZON-PQ must not implement its own cryptographic primitives. `radar`
+delegates the TLS handshake and certificate verification to the installed
+OpenSSL executable, a runtime requirement of that command only. When
 cryptographic functionality is approved, the project will prefer
 well-reviewed, actively maintained cryptographic providers and implementations
 of the NIST standards (FIPS 203, FIPS 204, FIPS 205) over custom code. Using a
