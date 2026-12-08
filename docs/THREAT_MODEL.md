@@ -2,8 +2,9 @@
 
 This is the threat model for HORIZON-PQ `0.1.0`. It covers the engineering
 foundation, the cryptographic registry, the textual discovery scanner
-(HPQ-S02) and the HNDL assessment (HPQ-S03), and will be revised when an
-approved mission changes what the software does.
+(HPQ-S02), the HNDL assessment (HPQ-S03) and the TLS 1.3 negotiation
+inspector (HPQ-S04), and will be revised when an approved mission changes
+what the software does.
 
 ## Scope
 
@@ -15,8 +16,11 @@ produced by `risk` for an operator-declared scenario (see
 [RISK.md](RISK.md)). Since HPQ-S02 the scope includes **reading untrusted
 local files and paths**: `scan`, and since HPQ-S03 `risk scan`, lists
 directories and reads allowlisted files, read-only, below a directory the
-user names. The program performs no cryptographic operations, no network
-communication, no subprocesses and no file writes.
+user names. `registry`, `scan` and `risk` are offline and start no
+subprocess. Since HPQ-S04, `radar probe` (see [RADAR.md](RADAR.md)) is the
+only network-active command: it runs the local OpenSSL executable, which
+performs one TLS 1.3 handshake with a host and port the user names.
+HORIZON-PQ implements no cryptography itself and writes no files.
 
 ## Security assumptions
 
@@ -29,6 +33,9 @@ communication, no subprocesses and no file writes.
 - The scanned tree is not concurrently modified by an adversary while it is
   scanned.
 - The scanner is run as an ordinary user, never with elevated privileges.
+- For `radar`: the `openssl` executable found on the invoking user's `PATH`,
+  its system configuration, libraries and default trust store are trusted,
+  and the user is authorized to connect to the probed endpoint.
 
 ## Assets
 
@@ -45,7 +52,9 @@ communication, no subprocesses and no file writes.
   reads (which may include secrets).
 - **Host resources**: memory, CPU time and file descriptors used by a scan.
 - **Terminal integrity**: the user's terminal, which displays names taken
-  from the scanned tree.
+  from the scanned tree and text derived from a probed server.
+- **Accuracy of observations**: a `radar` report must never present a
+  failed, unverified or classical handshake as verified or hybrid.
 
 ## Trust boundaries
 
@@ -55,6 +64,11 @@ communication, no subprocesses and no file writes.
   input.
 - **Program → stdout/stderr**: output streams may be closed, full or
   redirected.
+- **Network peer → provider → program**: for `radar`, the server, its
+  certificate, name resolution and the network path are untrusted; so is the
+  provider's output text, which can contain data from the server.
+- **Program → provider executable**: arguments and environment passed to
+  `openssl`.
 - **Contributors → repository**: by project convention, changes are
   proposed through pull requests and reviewed before merging. This is not
   yet technically enforced (no branch protection is configured).
@@ -79,6 +93,14 @@ communication, no subprocesses and no file writes.
 | Misinterpretation of findings as proof of use, vulnerability or safety | Every report ends with a limitations notice; findings are labelled `textual-match`; [DISCOVERY.md](DISCOVERY.md) documents false positives and negatives. |
 | Misinterpretation of a `risk` outcome as a verdict of safety, a risk score, an exploitability finding or a compliance judgment | Fixed rationale per rule and a fixed limitations notice in every report; no outcome says "secure"; unknown usage, exposure or class yields `INSUFFICIENT_CONTEXT`, never a low-risk outcome; no scores or probabilities; `risk scan` warns that one shared scenario was applied to textual matches; [RISK.md](RISK.md) defines every outcome. |
 | Misuse of the horizon Z as a forecast of when a cryptographically relevant quantum computer will exist | Z is required from the operator, has no default and is never predicted or suggested; reports label it "hypothetical, not a prediction"; [RISK.md](RISK.md) states that it is an assumption. |
+| Argument or shell injection through the host or CA path | No shell; fixed provider arguments; the host is restricted to a DNS name or IPv4 unicast address and cannot start with `-`; host and CA path are single arguments; no user-supplied provider options. |
+| `radar` used to scan networks | One host and one port per invocation; no lists, ranges, wildcards, retries or parallel probes. This does not stop a script from calling it repeatedly. |
+| Impersonated endpoint reported as verified | The provider must verify the chain and the DNS name or IPv4 address and abort on error; no bypass option; a report needs exit status 0, `Verification: OK` and, for names, a matched peer name. |
+| False hybrid or classical classification from malformed, duplicated, partial or hostile provider output | Evidence requires TLS 1.3, no repeated field and exactly one group line; exact-match mapping of six groups, anything else is `UNKNOWN_GROUP`; output beyond the limits is discarded, never parsed. |
+| TLS secrets exposed through the environment or provider options | Empty environment (no `SSLKEYLOGFILE`, `OPENSSL_CONF` or `OPENSSL_MODULES`); no key log, session, message dump or client credential options; no application data sent. |
+| Hanging or unbounded provider output exhausts time or memory | 10 s deadline and 256 KiB capture limit per run; the child is killed and reaped. |
+| Terminal injection through certificate or provider text | Every displayed value from the provider, host or CA path is escaped; raw provider output is not printed. |
+| A hybrid result is read as complete post-quantum security | Each report states that authentication algorithms are not assessed and lists what one observation does not show. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -111,18 +133,42 @@ communication, no subprocesses and no file writes.
 - **File names and line numbers** in a report can themselves reveal
   information about the scanned source.
 
+### Residual risks of `radar`
+
+- **Provider substitution**: a malicious or modified `openssl` earlier on
+  `PATH` can run arbitrary code as the user and forge any report.
+- **System configuration**: the provider's system-wide configuration and
+  default trust store can change what is offered or accepted.
+- **Output wording**: the evidence format is not a stable OpenSSL
+  interface.
+- **Disclosure**: a probe reveals the user's address to the endpoint and the
+  name to DNS resolvers; the server name is sent in clear text (SNI).
+- **Internal destinations**: any address the user can reach may be named,
+  including loopback and private ones. Software that passes untrusted host
+  input to `radar` must restrict it.
+- **Multiple addresses**: the provider may try several resolved addresses,
+  and the report does not show which one answered.
+- **Descendant processes**: only the provider process is killed on a limit.
+- **Rejection after the handshake**: a server that rejects the client after
+  the TLS 1.3 handshake (for example because it requires a client
+  certificate) can occasionally still produce a completed report; see
+  [RADAR.md](RADAR.md).
+- **One observation**: a result does not describe other connections.
+
 ## Security non-goals
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
 - Provide confidentiality, integrity or authenticity for any data.
-- Implement or expose cryptographic algorithms, keys or protocols.
+- Implement or expose cryptographic algorithms, keys or protocols. (`radar`
+  delegates the TLS handshake to OpenSSL.)
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
   source files; it is not comprehensive and is not a semantic analysis.
   `risk` only evaluates algorithm-level metadata against a scenario the
   operator declares; it does not analyze protocols, implementations, key
-  management or data flows.
+  management or data flows. `radar` only reports the key agreement of one
+  handshake.
 - Defend against an attacker who controls the host, the operating system or
   the build toolchain.
 - Resist side-channel or physical attacks.
