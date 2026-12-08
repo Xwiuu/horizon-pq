@@ -95,6 +95,7 @@ HORIZON-PQ implements no cryptography itself and writes no files.
 | Misuse of the horizon Z as a forecast of when a cryptographically relevant quantum computer will exist | Z is required from the operator, has no default and is never predicted or suggested; reports label it "hypothetical, not a prediction"; [RISK.md](RISK.md) states that it is an assumption. |
 | Argument or shell injection through the host or CA path | No shell; fixed provider arguments; the host is restricted to a DNS name or IPv4 unicast address and cannot start with `-`; host and CA path are single arguments; no user-supplied provider options. |
 | `radar` used to scan networks | One host and one port per invocation; no lists, ranges, wildcards, retries or parallel probes. This does not stop a script from calling it repeatedly. |
+| A handshake the server rejects afterwards for lack of a client certificate is reported as completed | Any client certificate request fails the probe, including optional ones (see [RADAR.md](RADAR.md)). |
 | Impersonated endpoint reported as verified | The provider must verify the chain and the DNS name or IPv4 address and abort on error; no bypass option; a report needs exit status 0, `Verification: OK` and, for names, a matched peer name. |
 | False hybrid or classical classification from malformed, duplicated, partial or hostile provider output | Evidence requires TLS 1.3, no repeated field and exactly one group line; exact-match mapping of six groups, anything else is `UNKNOWN_GROUP`; output beyond the limits is discarded, never parsed. |
 | TLS secrets exposed through the environment or provider options | Empty environment (no `SSLKEYLOGFILE`, `OPENSSL_CONF` or `OPENSSL_MODULES`); no key log, session, message dump or client credential options; no application data sent. |
@@ -146,13 +147,14 @@ HORIZON-PQ implements no cryptography itself and writes no files.
 - **Internal destinations**: any address the user can reach may be named,
   including loopback and private ones. Software that passes untrusted host
   input to `radar` must restrict it.
-- **Multiple addresses**: the provider may try several resolved addresses,
-  and the report does not show which one answered.
+- **Multiple addresses**: the provider may try several resolved IPv4
+  addresses in turn until one accepts TCP (never a repeated handshake), and
+  the report does not show which one answered.
 - **Descendant processes**: only the provider process is killed on a limit.
-- **Rejection after the handshake**: a server that rejects the client after
-  the TLS 1.3 handshake (for example because it requires a client
-  certificate) can occasionally still produce a completed report; see
-  [RADAR.md](RADAR.md).
+- **Mutual TLS**: endpoints that request a client certificate cannot be
+  observed. Detection relies on the provider printing the request.
+- **Rejection after the handshake**: a completed report does not show that
+  the server would go on to accept the connection or any request.
 - **One observation**: a result does not describe other connections.
 
 ## Security non-goals
