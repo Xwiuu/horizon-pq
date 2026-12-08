@@ -24,7 +24,7 @@ use crate::escape;
 /// Hard deadline for each provider invocation.
 const DEADLINE: Duration = Duration::from_secs(10);
 /// Maximum bytes captured from stdout and stderr together.
-const OUTPUT_LIMIT: usize = 262_144;
+pub(crate) const OUTPUT_LIMIT: usize = 262_144;
 /// How often the running provider is checked.
 const POLL: Duration = Duration::from_millis(10);
 
@@ -108,7 +108,7 @@ pub fn parse_port(value: &[u8]) -> Option<u16> {
 }
 
 /// The accepted `openssl version` line, without its newline.
-fn parse_version(stdout: &[u8]) -> Option<&[u8]> {
+pub(crate) fn parse_version(stdout: &[u8]) -> Option<&[u8]> {
     let line = stdout.strip_suffix(b"\n").unwrap_or(stdout);
     if line.contains(&b'\n') {
         return None;
@@ -129,7 +129,7 @@ fn parse_version(stdout: &[u8]) -> Option<&[u8]> {
 
 /// The two provider forms that report the negotiated group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     NegotiatedGroup,
     PeerTempKey,
 }
@@ -157,11 +157,11 @@ const FIELDS: [&str; 7] = [
 
 /// Complete, verified handshake evidence.
 #[derive(Debug, PartialEq, Eq)]
-struct Evidence<'a> {
-    cipher: &'a [u8],
-    peer_name: Option<&'a [u8]>,
-    source: Source,
-    group: &'a [u8],
+pub(crate) struct Evidence<'a> {
+    pub(crate) cipher: &'a [u8],
+    pub(crate) peer_name: Option<&'a [u8]>,
+    pub(crate) source: Source,
+    pub(crate) group: &'a [u8],
 }
 
 /// Lines of provider output, each without one trailing carriage return.
@@ -172,7 +172,7 @@ fn lines(output: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 /// `Err` holds the reason the evidence is incomplete.
-fn parse_evidence(kind: Kind, stderr: &[u8]) -> Result<Evidence<'_>, String> {
+pub(crate) fn parse_evidence(kind: Kind, stderr: &[u8]) -> Result<Evidence<'_>, String> {
     let mut count = [0_usize; FIELDS.len()];
     let mut values: [Option<&[u8]>; FIELDS.len()] = [None; FIELDS.len()];
     for line in lines(stderr) {
@@ -253,14 +253,13 @@ const CLIENT_CERTIFICATE_REQUESTED: &str = "TLS 1.3 handshake not completed: the
 /// The provider prints this line only after a `CertificateRequest`. The
 /// server may reject the missing certificate after the provider has already
 /// exited successfully, so such a handshake is never reported as completed.
-fn requests_client_certificate(stderr: &[u8]) -> bool {
+pub(crate) fn requests_client_certificate(stderr: &[u8]) -> bool {
     lines(stderr).any(|line| line.starts_with(b"Requested Signature Algorithms:"))
 }
 
-/// The diagnostic for a probe that did not exit successfully; `code` is
-/// `None` when the provider was terminated by a signal.
-fn probe_failure(code: Option<i32>, stderr: &[u8]) -> String {
-    let verify_error = lines(stderr).find_map(|line| {
+/// Number and text of the provider's first well-formed verify error line.
+pub(crate) fn verify_error(stderr: &[u8]) -> Option<(&[u8], &[u8])> {
+    lines(stderr).find_map(|line| {
         let rest = line.strip_prefix(b"verify error:num=")?;
         let colon = rest.iter().position(|byte| *byte == b':')?;
         let (number, text) = (&rest[..colon], &rest[colon + 1..]);
@@ -268,8 +267,13 @@ fn probe_failure(code: Option<i32>, stderr: &[u8]) -> String {
             && number.iter().all(u8::is_ascii_digit)
             && !text.is_empty();
         valid.then_some((number, text))
-    });
-    if let Some((number, text)) = verify_error {
+    })
+}
+
+/// The diagnostic for a probe that did not exit successfully; `code` is
+/// `None` when the provider was terminated by a signal.
+fn probe_failure(code: Option<i32>, stderr: &[u8]) -> String {
+    if let Some((number, text)) = verify_error(stderr) {
         return format!(
             "peer verification failed: {} (provider verify code {})",
             escape(text),
@@ -305,11 +309,11 @@ impl Classification {
 /// A recognized group: its name, IANA codepoint, classification and
 /// components, each a description and a registry identifier.
 #[derive(Debug)]
-struct Group {
+pub(crate) struct Group {
     source: Source,
     evidence: &'static str,
-    name: &'static str,
-    iana: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) iana: &'static str,
     classification: Classification,
     classical: (&'static str, &'static str),
     post_quantum: Option<(&'static str, &'static str)>,
@@ -376,7 +380,7 @@ const GROUPS: [Group; 6] = [
 ];
 
 /// Exact match of the provider field and its whole value.
-fn classify(source: Source, value: &[u8]) -> Option<&'static Group> {
+pub(crate) fn classify(source: Source, value: &[u8]) -> Option<&'static Group> {
     GROUPS
         .iter()
         .find(|group| group.source == source && group.evidence.as_bytes() == value)
@@ -499,7 +503,7 @@ fn probe_args(host: &Host, port: u16, ca_file: Option<&OsStr>) -> Vec<OsString> 
 
 /// The first executable regular file named `openssl` in the absolute
 /// directories of `path`.
-fn resolve_provider(path: &OsStr) -> Option<PathBuf> {
+pub(crate) fn resolve_provider(path: &OsStr) -> Option<PathBuf> {
     env::split_paths(path)
         .filter(|directory| directory.is_absolute())
         .map(|directory| directory.join("openssl"))
@@ -511,13 +515,13 @@ fn resolve_provider(path: &OsStr) -> Option<PathBuf> {
 }
 
 /// A provider invocation that finished within its bounds.
-struct Finished {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
+pub(crate) struct Finished {
+    pub(crate) status: ExitStatus,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Spawn,
     Deadline,
     OutputLimit,
@@ -560,7 +564,11 @@ fn drain(
 /// Runs the provider with no environment and no input, within the deadline
 /// and output limit. On a bound violation the child is killed and reaped,
 /// and reader threads still blocked on an inherited pipe are left behind.
-fn run_bounded(program: &Path, args: &[OsString]) -> Result<Finished, Failure> {
+pub(crate) fn run_bounded(
+    program: &Path,
+    args: &[OsString],
+    deadline: Duration,
+) -> Result<Finished, Failure> {
     let start = Instant::now();
     let mut child = Command::new(program)
         .args(args)
@@ -602,7 +610,7 @@ fn run_bounded(program: &Path, args: &[OsString]) -> Result<Finished, Failure> {
                 _ => return Err(Failure::Spawn),
             }
         }
-        if start.elapsed() >= DEADLINE {
+        if start.elapsed() >= deadline {
             break Failure::Deadline;
         }
         thread::sleep(POLL);
@@ -613,8 +621,8 @@ fn run_bounded(program: &Path, args: &[OsString]) -> Result<Finished, Failure> {
     Err(failure)
 }
 
-fn invoke(provider: &Path, args: &[OsString]) -> Result<Finished, String> {
-    run_bounded(provider, args).map_err(|failure| match failure {
+pub(crate) fn invoke(provider: &Path, args: &[OsString]) -> Result<Finished, String> {
+    run_bounded(provider, args, DEADLINE).map_err(|failure| match failure {
         Failure::Spawn => format!(
             "cannot run TLS provider '{}'",
             escape(provider.as_os_str().as_bytes())
