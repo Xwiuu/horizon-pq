@@ -489,3 +489,22 @@ fn a_relative_tmpdir_is_refused_and_nothing_is_created() {
     );
     assert_eq!(fs::read_dir(cwd.0.join("tmp")).expect("read").count(), 0);
 }
+
+#[test]
+fn a_client_queued_behind_another_peer_is_never_an_experiment_outcome() {
+    // Before the real client, another connection takes the relay's only
+    // accept and sends enough to trigger the byte budget.
+    let fake = provider(
+        "[ \"$1\" = s_client ] && exec /usr/bin/bash -c '\n\
+         exec 3<>\"/dev/tcp/127.0.0.1/$1\"; printf %02000d 0 >&3; shift; exec \"$@\"\n\
+         ' bash \"${3##*:}\" {real} \"$@\"\n\
+         exec {real} \"$@\"",
+    );
+    let output = compare("byte-budget", "1", Some(&fake.0), None);
+    assert_output(
+        &output,
+        "",
+        "error: laboratory failure in x25519 attempt 1: TLS client did not finish within its deadline and was terminated\n",
+        1,
+    );
+}
