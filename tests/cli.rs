@@ -8,13 +8,20 @@ horizon-pq 0.1.0
 Post-quantum security engineering toolkit (experimental, pre-alpha)
 
 Usage: horizon-pq [--help | --version]
+       horizon-pq registry <COMMAND>
+
+Commands:
+  registry   Query the built-in cryptographic algorithm registry
 
 Options:
   --help     Print help and exit
   --version  Print version and exit
 ";
 
-const USAGE: &str = "Usage: horizon-pq [--help | --version]\n";
+const USAGE: &str = "\
+Usage: horizon-pq [--help | --version]
+       horizon-pq registry <COMMAND>
+";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_horizon-pq"))
@@ -120,6 +127,269 @@ fn non_utf8_argument_rejected_without_panic() {
 #[test]
 fn stdout_write_failure_exits_1_without_panic() {
     for args in [&[][..], &["--help"][..], &["--version"][..]] {
+        let dev_full = File::options()
+            .write(true)
+            .open("/dev/full")
+            .expect("failed to open /dev/full");
+        let output = Command::new(env!("CARGO_BIN_EXE_horizon-pq"))
+            .args(args)
+            .stdout(Stdio::from(dev_full))
+            .stderr(Stdio::piped())
+            .output()
+            .expect("failed to execute horizon-pq");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "args {args:?}");
+        assert!(!stderr.contains("panicked"), "args {args:?}: {stderr}");
+    }
+}
+
+const REGISTRY_USAGE: &str = "\
+Usage: horizon-pq registry list
+       horizon-pq registry show <ALGORITHM>
+       horizon-pq registry --help
+";
+
+const REGISTRY_HELP: &str = "\
+Query the built-in cryptographic algorithm registry (informational only).
+
+Usage: horizon-pq registry list
+       horizon-pq registry show <ALGORITHM>
+       horizon-pq registry --help
+
+Commands:
+  list              List all registry entries
+  show <ALGORITHM>  Show metadata for one entry (ASCII case-insensitive)
+";
+
+const REGISTRY_LIST: &str = "\
+IDENTIFIER   PURPOSES                                 QUANTUM
+RSA          public-key-encryption, digital-signature quantum-vulnerable
+ECDSA        digital-signature                        quantum-vulnerable
+ECDH         key-agreement                            quantum-vulnerable
+X25519       key-agreement                            quantum-vulnerable
+Ed25519      digital-signature                        quantum-vulnerable
+AES-128      symmetric-block-encryption               quantum-margin
+AES-256      symmetric-block-encryption               quantum-margin
+SHA-256      hashing                                  quantum-margin
+SHA-512      hashing                                  quantum-margin
+ML-KEM-512   key-encapsulation                        post-quantum-design
+ML-KEM-768   key-encapsulation                        post-quantum-design
+ML-KEM-1024  key-encapsulation                        post-quantum-design
+ML-DSA-44    digital-signature                        post-quantum-design
+ML-DSA-65    digital-signature                        post-quantum-design
+ML-DSA-87    digital-signature                        post-quantum-design
+SLH-DSA      digital-signature                        post-quantum-design
+";
+
+const SHOW_ML_KEM_768: &str = "\
+Identifier:       ML-KEM-768
+Name:             Module-Lattice-Based Key-Encapsulation Mechanism, ML-KEM-768 parameter set
+Family:           Module lattice (Module Learning With Errors)
+Purposes:         key-encapsulation
+Standardization:  Published NIST FIPS
+Quantum:          post-quantum-design (designed for post-quantum resistance)
+PQC category:     3
+References:       FIPS 203 <https://csrc.nist.gov/pubs/fips/203/final>
+Notes:            Key-encapsulation mechanism, not a general-purpose encryption algorithm. FIPS 203 claims security category 3.
+
+Informational only. Standardization is not implementation validation or certification.
+";
+
+const SHOW_RSA: &str = "\
+Identifier:       RSA
+Name:             RSA
+Family:           Integer factorization
+Purposes:         public-key-encryption, digital-signature
+Standardization:  Published NIST FIPS
+Quantum:          quantum-vulnerable (vulnerable to known quantum algorithms on a sufficiently capable fault-tolerant quantum computer)
+PQC category:     not-applicable
+References:       FIPS 186-5 <https://csrc.nist.gov/pubs/fips/186-5/final>
+                  RFC 8017 <https://www.rfc-editor.org/rfc/rfc8017>
+Notes:            Family-level entry. Security depends on the modulus size and scheme; no universal security strength or parameter size is assigned. Signatures are specified in FIPS 186-5 and RSAES-OAEP encryption in RFC 8017.
+
+Informational only. Standardization is not implementation validation or certification.
+";
+
+const SHOW_ML_DSA_44: &str = "\
+Identifier:       ML-DSA-44
+Name:             Module-Lattice-Based Digital Signature Algorithm, ML-DSA-44 parameter set
+Family:           Module lattice (MLWE and SelfTargetMSIS)
+Purposes:         digital-signature
+Standardization:  Published NIST FIPS
+Quantum:          post-quantum-design (designed for post-quantum resistance)
+PQC category:     2
+References:       FIPS 204 <https://csrc.nist.gov/pubs/fips/204/final>
+Notes:            Digital signature algorithm, not an encryption algorithm. FIPS 204 claims security category 2, reduced to category 1 if key generation uses an approved RBG with at least 128 but less than 192 bits of security strength (FIPS 204, Section 3.6.1).
+
+Informational only. Standardization is not implementation validation or certification.
+";
+
+fn assert_error(output: &Output, expected_stderr: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "exit code");
+    assert!(output.stdout.is_empty(), "stdout must be empty");
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+    assert_eq!(stderr, expected_stderr);
+}
+
+fn assert_registry_usage_error(output: &Output, expected_first_line: &str) {
+    assert_error(output, &format!("{expected_first_line}\n{REGISTRY_USAGE}"));
+}
+
+fn unknown_algorithm(rendered: &str) -> String {
+    format!(
+        "error: unknown algorithm '{rendered}'\n\
+         Run 'horizon-pq registry list' to see supported identifiers.\n"
+    )
+}
+
+#[test]
+fn registry_help_prints_registry_help_exit_0() {
+    assert_success(&run(&["registry", "--help"]), REGISTRY_HELP);
+}
+
+#[test]
+fn registry_list_prints_exact_table_exit_0() {
+    assert_success(&run(&["registry", "list"]), REGISTRY_LIST);
+}
+
+#[test]
+fn registry_show_ml_kem_768_exact_output() {
+    assert_success(&run(&["registry", "show", "ML-KEM-768"]), SHOW_ML_KEM_768);
+}
+
+#[test]
+fn registry_show_rsa_exact_output() {
+    assert_success(&run(&["registry", "show", "RSA"]), SHOW_RSA);
+}
+
+#[test]
+fn registry_show_ml_dsa_44_exact_output() {
+    assert_success(&run(&["registry", "show", "ML-DSA-44"]), SHOW_ML_DSA_44);
+}
+
+#[test]
+fn registry_show_every_identifier_exit_0() {
+    for id in [
+        "RSA",
+        "ECDSA",
+        "ECDH",
+        "X25519",
+        "Ed25519",
+        "AES-128",
+        "AES-256",
+        "SHA-256",
+        "SHA-512",
+        "ML-KEM-512",
+        "ML-KEM-768",
+        "ML-KEM-1024",
+        "ML-DSA-44",
+        "ML-DSA-65",
+        "ML-DSA-87",
+        "SLH-DSA",
+    ] {
+        let output = run(&["registry", "show", id]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{id}");
+        assert!(output.stderr.is_empty(), "{id}: stderr must be empty");
+        assert_eq!(
+            stdout.lines().next(),
+            Some(format!("Identifier:       {id}").as_str())
+        );
+    }
+}
+
+#[test]
+fn registry_show_is_ascii_case_insensitive() {
+    assert_success(&run(&["registry", "show", "ml-kem-768"]), SHOW_ML_KEM_768);
+    assert_success(&run(&["registry", "show", "Ml-KeM-768"]), SHOW_ML_KEM_768);
+    assert_success(&run(&["registry", "show", "rsa"]), SHOW_RSA);
+    assert_success(&run(&["registry", "show", "ml-dsa-44"]), SHOW_ML_DSA_44);
+}
+
+#[test]
+fn registry_show_unknown_identifier_exit_2() {
+    for id in [
+        "ML-KEM",
+        "mlkem768",
+        "ML-KEM-768 ",
+        "SHA-1",
+        "",
+        "\u{FF2D}L-KEM-768",
+    ] {
+        assert_error(&run(&["registry", "show", id]), &unknown_algorithm(id));
+    }
+}
+
+#[test]
+fn bare_registry_prints_usage_to_stderr_exit_2() {
+    assert_registry_usage_error(&run(&["registry"]), "error: missing registry command");
+}
+
+#[test]
+fn registry_unrecognized_command_exit_2() {
+    for command in ["LIST", "-h", "help", "Show", ""] {
+        assert_registry_usage_error(
+            &run(&["registry", command]),
+            &format!("error: unrecognized registry command '{command}'"),
+        );
+    }
+}
+
+#[test]
+fn registry_show_missing_identifier_exit_2() {
+    assert_registry_usage_error(
+        &run(&["registry", "show"]),
+        "error: missing algorithm identifier",
+    );
+}
+
+#[test]
+fn registry_extra_arguments_exit_2() {
+    for (args, extra) in [
+        (&["registry", "list", "extra"][..], "extra"),
+        (&["registry", "list", "RSA", "more"][..], "RSA"),
+        (&["registry", "--help", "list"][..], "list"),
+        (&["registry", "show", "RSA", "extra"][..], "extra"),
+        (&["registry", "show", "NOPE", "extra"][..], "extra"),
+    ] {
+        assert_registry_usage_error(&run(args), &format!("error: unexpected argument '{extra}'"));
+    }
+}
+
+#[test]
+fn registry_non_utf8_arguments_rejected_without_panic() {
+    let invalid = OsStr::from_bytes(b"\xff");
+    let registry = OsStr::new("registry");
+    assert_registry_usage_error(
+        &run(&[registry, invalid]),
+        "error: unrecognized registry command '\u{FFFD}'",
+    );
+    assert_error(
+        &run(&[registry, OsStr::new("show"), invalid]),
+        &unknown_algorithm("\u{FFFD}"),
+    );
+    assert_error(
+        &run(&[
+            registry,
+            OsStr::new("show"),
+            OsStr::from_bytes(b"ML-KEM-768\xff"),
+        ]),
+        &unknown_algorithm("ML-KEM-768\u{FFFD}"),
+    );
+    assert_registry_usage_error(
+        &run(&[registry, OsStr::new("list"), invalid]),
+        "error: unexpected argument '\u{FFFD}'",
+    );
+}
+
+#[test]
+fn registry_stdout_write_failure_exits_1_without_panic() {
+    for args in [
+        &["registry", "list"][..],
+        &["registry", "show", "RSA"][..],
+        &["registry", "--help"][..],
+    ] {
         let dev_full = File::options()
             .write(true)
             .open("/dev/full")

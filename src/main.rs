@@ -1,3 +1,5 @@
+mod registry;
+
 use std::env;
 use std::ffi::OsStr;
 use std::io::{self, Write};
