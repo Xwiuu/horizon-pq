@@ -5,9 +5,10 @@
 //! fixed rationale texts. No I/O, no printing, no argument parsing. The
 //! model is documented in `docs/RISK.md`.
 
+use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
-use crate::registry::{Algorithm, Purpose};
+use crate::registry::{Algorithm, Purpose, QuantumClass};
 
 /// Bounds of X, the required remaining confidentiality lifetime in years.
 pub const CONFIDENTIALITY_YEARS: RangeInclusive<u32> = 0..=100;
@@ -28,7 +29,11 @@ impl Exposure {
     pub const ALL: [Self; 3] = [Self::Possible, Self::NotIdentified, Self::Unknown];
 
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Possible => "possible",
+            Self::NotIdentified => "not-identified",
+            Self::Unknown => "unknown",
+        }
     }
 }
 
@@ -44,7 +49,11 @@ impl Usage {
     pub const ALL: [Self; 3] = [Self::Confidentiality, Self::Signature, Self::Unknown];
 
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Confidentiality => "confidentiality",
+            Self::Signature => "signature",
+            Self::Unknown => "unknown",
+        }
     }
 }
 
@@ -58,7 +67,11 @@ pub enum Gap {
 
 impl Gap {
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Positive => "positive planning gap",
+            Self::Zero => "zero planning margin",
+            Self::Negative => "positive remaining margin",
+        }
     }
 }
 
@@ -77,13 +90,33 @@ pub struct Scenario {
 impl Scenario {
     /// `None` when any number of years is out of bounds.
     pub fn new(
-        _confidentiality_years: u32,
-        _migration_years: u32,
-        _horizon_years: u32,
-        _exposure: Exposure,
-        _usage: Usage,
+        confidentiality_years: u32,
+        migration_years: u32,
+        horizon_years: u32,
+        exposure: Exposure,
+        usage: Usage,
     ) -> Option<Self> {
-        todo!()
+        if !CONFIDENTIALITY_YEARS.contains(&confidentiality_years)
+            || !MIGRATION_YEARS.contains(&migration_years)
+            || !HORIZON_YEARS.contains(&horizon_years)
+        {
+            return None;
+        }
+        // Within the bounds none of these operations can fail; checked
+        // operations keep that guarantee explicit.
+        let window = confidentiality_years.checked_add(migration_years)?;
+        let gap = i32::try_from(window)
+            .ok()?
+            .checked_sub(i32::try_from(horizon_years).ok()?)?;
+        Some(Self {
+            confidentiality_years,
+            migration_years,
+            horizon_years,
+            exposure,
+            usage,
+            window,
+            gap,
+        })
     }
 
     pub fn confidentiality_years(&self) -> u32 {
@@ -117,7 +150,11 @@ impl Scenario {
     }
 
     pub fn gap(&self) -> Gap {
-        todo!()
+        match self.gap.cmp(&0) {
+            Ordering::Greater => Gap::Positive,
+            Ordering::Equal => Gap::Zero,
+            Ordering::Less => Gap::Negative,
+        }
     }
 }
 
@@ -134,7 +171,15 @@ pub enum Rule {
 
 impl Rule {
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::R1 => "R1",
+            Self::R2 => "R2",
+            Self::R3 => "R3",
+            Self::R4 => "R4",
+            Self::R5 => "R5",
+            Self::R6 => "R6",
+            Self::R7 => "R7",
+        }
     }
 }
 
@@ -162,7 +207,17 @@ impl Outcome {
     ];
 
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::PriorityReview => "PRIORITY_REVIEW",
+            Self::NoMargin => "NO_MARGIN",
+            Self::ScenarioMargin => "SCENARIO_MARGIN",
+            Self::ExposureNotIdentified => "EXPOSURE_NOT_IDENTIFIED",
+            Self::InsufficientContext => "INSUFFICIENT_CONTEXT",
+            Self::OutsideHndlScope => "OUTSIDE_HNDL_SCOPE",
+            Self::AlgorithmNotDirectlyQuantumVulnerable => {
+                "ALGORITHM_NOT_DIRECTLY_QUANTUM_VULNERABLE"
+            }
+        }
     }
 }
 
@@ -177,19 +232,144 @@ pub struct Assessment {
     pub timeline: bool,
 }
 
+const R1_SIGNATURE_USAGE: &str = "\
+The declared usage is digital signature. HNDL concerns data captured today
+and decrypted later; signatures are not vulnerable to HNDL attacks (NIST IR
+8547, Sec. 3). Signature migration may still be needed and is not assessed.
+";
+const R2_NO_RELEVANT_PURPOSE: &str = "\
+The registry lists no confidentiality-related purpose for this algorithm,
+so the HNDL confidentiality model does not apply to it. This is not a
+statement that the algorithm or any system using it is secure.
+";
+const R3_NOT_QUANTUM_VULNERABLE: &str = "\
+The registry does not classify this algorithm as quantum-vulnerable. This
+describes the algorithm only, not the protocol, key establishment,
+implementation or system using it: data encrypted under a key established
+with a quantum-vulnerable scheme remains exposed to HNDL.
+";
+const R3_NOT_ASSESSED: &str = "\
+The registry has not assessed this algorithm's quantum classification, so
+no HNDL indicator can be derived. Unknown is not treated as low risk.
+";
+const R4_UNKNOWN_USAGE: &str = "\
+The algorithm is quantum-vulnerable and has a confidentiality-related
+purpose, but the declared usage is unknown. A multi-purpose or family
+algorithm is not assumed to protect confidentiality. Declare the usage.
+";
+const R5_UNKNOWN_EXPOSURE: &str = "\
+Capture exposure is unknown. Unknown exposure is not treated as low risk.
+The planning figures apply if capture of protected data is possible.
+";
+const R6_EXPOSURE_NOT_IDENTIFIED: &str = "\
+The operator has not identified a capture exposure. This is not proof that
+capture is impossible. The planning figures apply if capture is possible.
+";
+const R7_PRIORITY_REVIEW: &str = "\
+Under the supplied scenario X + Y exceeds Z: data protected today could
+still need confidentiality after the assumed threat horizon, before
+migration completes. Migration planning deserves attention.
+";
+const R7_NO_MARGIN: &str = "\
+Under the supplied scenario X + Y equals Z: no planning margin remains.
+Any longer lifetime or migration, or shorter horizon, creates a gap.
+";
+const R7_SCENARIO_MARGIN: &str = "\
+Under the supplied scenario X + Y is below Z. The margin holds only for
+the supplied hypothetical horizon; it does not prove security.
+";
+
 /// True for the registry purposes covered by the HNDL confidentiality model.
-pub fn is_confidentiality_related(_purpose: Purpose) -> bool {
-    todo!()
+pub fn is_confidentiality_related(purpose: Purpose) -> bool {
+    match purpose {
+        Purpose::KeyEncapsulation
+        | Purpose::KeyAgreement
+        | Purpose::PublicKeyEncryption
+        | Purpose::SymmetricBlockEncryption => true,
+        Purpose::DigitalSignature | Purpose::Hashing => false,
+    }
 }
 
 /// The algorithm's confidentiality-related purposes, in registry order.
-pub fn relevant_purposes(_algorithm: &Algorithm) -> Vec<Purpose> {
-    todo!()
+pub fn relevant_purposes(algorithm: &Algorithm) -> Vec<Purpose> {
+    algorithm
+        .purposes
+        .iter()
+        .copied()
+        .filter(|&purpose| is_confidentiality_related(purpose))
+        .collect()
 }
 
 /// Applies rules R1 to R7 in order; the first match wins.
-pub fn assess(_algorithm: &Algorithm, _scenario: &Scenario) -> Assessment {
-    todo!()
+pub fn assess(algorithm: &Algorithm, scenario: &Scenario) -> Assessment {
+    let result = |rule, outcome, rationale, timeline| Assessment {
+        rule,
+        outcome,
+        rationale,
+        timeline,
+    };
+    if scenario.usage == Usage::Signature {
+        return result(
+            Rule::R1,
+            Outcome::OutsideHndlScope,
+            R1_SIGNATURE_USAGE,
+            false,
+        );
+    }
+    if relevant_purposes(algorithm).is_empty() {
+        return result(
+            Rule::R2,
+            Outcome::OutsideHndlScope,
+            R2_NO_RELEVANT_PURPOSE,
+            false,
+        );
+    }
+    match algorithm.quantum {
+        QuantumClass::SecurityMargin | QuantumClass::PostQuantumDesign => {
+            return result(
+                Rule::R3,
+                Outcome::AlgorithmNotDirectlyQuantumVulnerable,
+                R3_NOT_QUANTUM_VULNERABLE,
+                false,
+            );
+        }
+        QuantumClass::NotAssessed => {
+            return result(
+                Rule::R3,
+                Outcome::InsufficientContext,
+                R3_NOT_ASSESSED,
+                false,
+            );
+        }
+        QuantumClass::Vulnerable => {}
+    }
+    if scenario.usage == Usage::Unknown {
+        return result(
+            Rule::R4,
+            Outcome::InsufficientContext,
+            R4_UNKNOWN_USAGE,
+            false,
+        );
+    }
+    match scenario.exposure {
+        Exposure::Unknown => result(
+            Rule::R5,
+            Outcome::InsufficientContext,
+            R5_UNKNOWN_EXPOSURE,
+            true,
+        ),
+        Exposure::NotIdentified => result(
+            Rule::R6,
+            Outcome::ExposureNotIdentified,
+            R6_EXPOSURE_NOT_IDENTIFIED,
+            true,
+        ),
+        Exposure::Possible => match scenario.gap() {
+            Gap::Positive => result(Rule::R7, Outcome::PriorityReview, R7_PRIORITY_REVIEW, true),
+            Gap::Zero => result(Rule::R7, Outcome::NoMargin, R7_NO_MARGIN, true),
+            Gap::Negative => result(Rule::R7, Outcome::ScenarioMargin, R7_SCENARIO_MARGIN, true),
+        },
+    }
 }
 
 #[cfg(test)]
