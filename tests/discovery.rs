@@ -3,8 +3,10 @@
 //! Every fixture is synthetic, created under `CARGO_TARGET_TMPDIR` with a
 //! unique name and removed afterwards (permissions are restored first).
 
+use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, File};
+use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
@@ -54,8 +56,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let root =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("d-{}-{name}", process::id()));
+        Self::new_in(Path::new(env!("CARGO_TARGET_TMPDIR")), name)
+    }
+
+    fn new_in(base: &Path, name: &str) -> Self {
+        let root = base.join(format!("d-{}-{name}", process::id()));
         if fs::symlink_metadata(&root).is_ok() {
             restore_permissions(&root);
             fs::remove_dir_all(&root).expect("remove stale fixture");
@@ -111,7 +116,9 @@ impl Fixture {
         self.chmod("probe", 0o644);
         fs::remove_file(self.path("probe")).expect("remove probe");
         if readable {
-            eprintln!("SKIP: a mode-000 file is readable (running as root?); permission test skipped");
+            eprintln!(
+                "SKIP: a mode-000 file is readable (running as root?); permission test skipped"
+            );
         }
         readable
     }
@@ -266,7 +273,10 @@ fn build_mixed(fixture: &Fixture) {
         "src/a b.rs",
         b"use rsa_key; // RSA\nfn main() {}\nlet kem = \"ml-kem-768\"; let k2 = ML-KEM-7680; // AES-128 aes-128\n",
     );
-    fixture.file("src/nested/deep.py", b"x25519 = 1\r\nAES-256-GCM PARSER\r\n");
+    fixture.file(
+        "src/nested/deep.py",
+        b"x25519 = 1\r\nAES-256-GCM PARSER\r\n",
+    );
     fixture.file("z.c", b"SHA-512/256 ed25519 Ed25519ph\n");
     // symbolic links (4): file, directory, loop, dangling
     fixture.symlink("exact.rs", "link.rs");
@@ -365,15 +375,38 @@ fn empty_directory() {
 #[test]
 fn directory_without_findings() {
     let fixture = Fixture::new("nofindings");
-    fixture.file("main.rs", b"fn main() { println!(\"PARSER XRSA SHA-1\"); }\n");
+    fixture.file(
+        "main.rs",
+        b"fn main() { println!(\"PARSER XRSA SHA-1\"); }\n",
+    );
     fixture.file("lib/util.go", b"package util\n");
     let expected = report_head("Status: COMPLETE\n", 2, NO_SKIPS, 0, 0) + NO_FINDINGS + LIMITATIONS;
     assert_complete(&fixture.scan(&["."]), &expected);
 }
 
+/// Creates the escaping fixture under `CARGO_TARGET_TMPDIR`, or under the
+/// system temporary directory when that filesystem rejects non-UTF-8 file
+/// names (e.g. ntfs3 returns EINVAL).
+fn escape_fixture() -> Fixture {
+    let fixture = Fixture::new("escape");
+    match fs::write(fixture.path(OsStr::from_bytes(b"\xff.rs")), b"RSA\n") {
+        Ok(()) => fixture,
+        Err(error) if error.kind() == ErrorKind::InvalidInput => {
+            drop(fixture);
+            let base = env::temp_dir();
+            eprintln!(
+                "NOTE: CARGO_TARGET_TMPDIR rejects non-UTF-8 file names; using {}",
+                base.display()
+            );
+            Fixture::new_in(&base, "horizon-pq-escape")
+        }
+        Err(error) => panic!("write fixture file: {error}"),
+    }
+}
+
 #[test]
 fn control_characters_and_non_utf8_file_names_are_escaped() {
-    let fixture = Fixture::new("escape");
+    let fixture = escape_fixture();
     for name in [
         &b"\x1b[31m.rs"[..],
         b"back\\slash.rs",
@@ -432,7 +465,11 @@ fn scanned_files_are_unchanged() {
     assert_eq!(output.status.code(), Some(0));
     for ((name, content), (mtime, len)) in files.iter().zip(before) {
         let metadata = fs::metadata(fixture.path(name)).expect("metadata");
-        assert_eq!(fs::read(fixture.path(name)).expect("read"), *content, "{name}");
+        assert_eq!(
+            fs::read(fixture.path(name)).expect("read"),
+            *content,
+            "{name}"
+        );
         assert_eq!(metadata.modified().expect("mtime"), mtime, "{name}");
         assert_eq!(metadata.len(), len, "{name}");
     }
@@ -577,10 +614,7 @@ fn extra_directory_argument_rejected() {
     let fixture = Fixture::new("argextra");
     fixture.dir("a");
     fixture.dir("b");
-    assert_scan_usage_error(
-        &fixture.scan(&["a", "b"]),
-        "error: unexpected argument 'b'",
-    );
+    assert_scan_usage_error(&fixture.scan(&["a", "b"]), "error: unexpected argument 'b'");
     assert_scan_usage_error(
         &fixture.scan(&["a", "--help"]),
         "error: unexpected argument '--help'",
@@ -606,9 +640,11 @@ fn nonexistent_and_empty_directory_argument() {
         "error: directory not found 'file.rs/x'\n",
         2,
     );
+    // The missing parent fails the lookup (ENOENT) before the non-UTF-8
+    // component reaches the filesystem, whatever the filesystem.
     assert_error(
-        &fixture.scan(&[OsStr::from_bytes(b"\xffdir")]),
-        "error: directory not found '\\xffdir'\n",
+        &fixture.scan(&[OsStr::from_bytes(b"missing/\xffdir")]),
+        "error: directory not found 'missing/\\xffdir'\n",
         2,
     );
     assert_error(
@@ -628,7 +664,11 @@ fn regular_file_and_special_file_roots_rejected() {
         "error: not a directory 'file.rs'\n",
         2,
     );
-    assert_error(&fixture.scan(&["sock"]), "error: not a directory 'sock'\n", 2);
+    assert_error(
+        &fixture.scan(&["sock"]),
+        "error: not a directory 'sock'\n",
+        2,
+    );
 }
 
 #[test]
