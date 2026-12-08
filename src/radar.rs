@@ -983,6 +983,25 @@ mod tests {
         );
     }
 
+    /// Amendment A1: a field line needs the colon and one space.
+    #[test]
+    fn a_line_without_the_space_is_not_a_field_line() {
+        let mut all = DNS.to_vec();
+        all.extend([
+            "Negotiated TLS1.3 group:",
+            "Negotiated TLS1.3 group:x25519",
+            "Peer Temp Key:",
+            "Verification:",
+        ]);
+        assert_eq!(parse_evidence(Kind::Dns, &lines(&all)), Ok(complete()));
+        let only = with("Negotiated", Some("Negotiated TLS1.3 group:"));
+        assert_eq!(reason(Kind::Dns, &only), "missing negotiated group");
+        let empty = with("Negotiated", Some("Negotiated TLS1.3 group: "));
+        assert_eq!(reason(Kind::Dns, &empty), "missing negotiated group");
+        let peer = with("Verified", Some("Verified peername: "));
+        assert_eq!(reason(Kind::Dns, &peer), "verified peer name not reported");
+    }
+
     #[test]
     fn peer_name_is_unexpected_for_ipv4() {
         let expected = "unexpected verified peer name for an IPv4 target";
