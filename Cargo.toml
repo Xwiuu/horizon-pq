@@ -1,0 +1,10 @@
+[package]
+name = "horizon-pq"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Post-quantum security engineering toolkit (experimental, pre-alpha)"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
