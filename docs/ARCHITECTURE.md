@@ -6,21 +6,30 @@ HORIZON-PQ is a **single Cargo package** (`horizon-pq`) that builds a single
 binary (`horizon-pq`):
 
 ```text
-Cargo.toml      package metadata, lint policy (unsafe_code = "forbid")
-Cargo.lock      committed: this is an application
-src/main.rs     the entire program: argument handling and output
-tests/cli.rs    integration tests that execute the compiled binary
+Cargo.toml        package metadata, lint policy (unsafe_code = "forbid")
+Cargo.lock        committed: this is an application
+src/main.rs       CLI: argument handling, rendering and output
+src/registry.rs   static registry data and lookup (with unit tests)
+tests/cli.rs      integration tests that execute the compiled binary
 ```
 
-The program reads its arguments with `std::env::args_os()`, so arguments that
-are not valid UTF-8 are rejected instead of causing a panic. It recognizes
-exactly one of `--help` or `--version`, writes successful output to stdout and
+`src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
+that are not valid UTF-8 are rejected instead of causing a panic. It handles
+`--help`, `--version` and the `registry` command (`list`, `show`, `--help`),
+renders registry entries as text, writes successful output to stdout and
 errors to stderr, and reports results through its exit code (0 success,
 1 stdout write failure, 2 usage error). The name, version and description it
 prints come from Cargo package metadata, not from duplicated literals.
 
-There are no modules, libraries, subcommands, configuration files, network
-clients or persistent state. The program does not write files.
+`src/registry.rs` contains only data and lookup: a static, compiled-in array
+of entries and functions to list them and find one by identifier. It performs
+no I/O and parses no arguments. The registry works offline; it is not loaded
+from files or the network, and it does not use or call any cryptographic
+provider. Its contents and sources are documented in
+[REGISTRY.md](REGISTRY.md).
+
+There are no libraries, configuration files, network clients or persistent
+state. The program does not write files.
 
 ## Future module boundaries (conceptual only)
 

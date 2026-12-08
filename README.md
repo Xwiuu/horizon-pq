@@ -18,11 +18,18 @@ implementation.
 
 ## Current implementation status
 
-Version `0.1.0` contains only the engineering foundation:
+Version `0.1.0` contains the engineering foundation and a cryptographic
+registry:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
-- A command-line interface that supports `--help` and `--version` only.
-- Integration tests that run the compiled binary.
+- A command-line interface that supports `--help`, `--version` and the
+  `registry` command.
+- A built-in, read-only, informational registry of 16 classical and
+  post-quantum algorithms with their standardization and quantum-exposure
+  metadata, verified against authoritative sources on 2026-12-08. See
+  [docs/REGISTRY.md](docs/REGISTRY.md).
+- Unit tests for the registry data and integration tests that run the
+  compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
 - No network access and no file writes.
@@ -52,6 +59,9 @@ cargo test --locked
 ```bash
 ./target/release/horizon-pq --help
 ./target/release/horizon-pq --version
+./target/release/horizon-pq registry list
+./target/release/horizon-pq registry show ML-KEM-768
+./target/release/horizon-pq registry --help
 ```
 
 | Invocation | Output | Exit code |
@@ -59,14 +69,27 @@ cargo test --locked
 | `horizon-pq` | help on stdout | 0 |
 | `horizon-pq --help` | help on stdout | 0 |
 | `horizon-pq --version` | `horizon-pq 0.1.0` on stdout | 0 |
-| any other or additional argument | error and usage on stderr | 2 |
+| `horizon-pq registry list` | table of all registry entries on stdout | 0 |
+| `horizon-pq registry show <ALGORITHM>` | metadata of one entry on stdout | 0 |
+| `horizon-pq registry --help` | registry help on stdout | 0 |
+| unknown algorithm identifier | error on stderr | 2 |
+| any other, missing or additional argument | error and usage on stderr | 2 |
 | stdout cannot be written | nothing | 1 |
 
-Short flags such as `-h` and `-V` are not supported.
+Short flags such as `-h` and `-V` are not supported. Algorithm identifiers are
+ASCII case-insensitive; command names are case-sensitive.
+
+The registry is informational only. It does not scan systems, assess
+compliance or recommend algorithms, and standardization of an algorithm is
+not validation or certification of any implementation. See
+[docs/REGISTRY.md](docs/REGISTRY.md) for the entries, classification
+semantics, sources and limitations.
 
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
+- [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
+  and sources.
 - [docs/ROADMAP.md](docs/ROADMAP.md): planned missions.
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): initial threat model.
 - [SECURITY.md](SECURITY.md): security status and vulnerability reporting.
