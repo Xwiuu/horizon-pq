@@ -248,6 +248,15 @@ fn parse_evidence(kind: Kind, stderr: &[u8]) -> Result<Evidence<'_>, String> {
     })
 }
 
+const CLIENT_CERTIFICATE_REQUESTED: &str = "TLS 1.3 handshake not completed: the server requested a client certificate, which radar does not provide";
+
+/// The provider prints this line only after a `CertificateRequest`. The
+/// server may reject the missing certificate after the provider has already
+/// exited successfully, so such a handshake is never reported as completed.
+fn requests_client_certificate(stderr: &[u8]) -> bool {
+    lines(stderr).any(|line| line.starts_with(b"Requested Signature Algorithms:"))
+}
+
 /// The diagnostic for a probe that did not exit successfully; `code` is
 /// `None` when the provider was terminated by a signal.
 fn probe_failure(code: Option<i32>, stderr: &[u8]) -> String {
@@ -266,6 +275,9 @@ fn probe_failure(code: Option<i32>, stderr: &[u8]) -> String {
             escape(text),
             escape(number)
         );
+    }
+    if requests_client_certificate(stderr) {
+        return CLIENT_CERTIFICATE_REQUESTED.to_owned();
     }
     match code {
         Some(code) => format!("TLS 1.3 handshake not completed (provider exit status {code})"),
@@ -454,7 +466,10 @@ fn render(
 /// The fixed `s_client` arguments; host and CA path stay single elements.
 fn probe_args(host: &Host, port: u16, ca_file: Option<&OsStr>) -> Vec<OsString> {
     let connect = format!("{}:{port}", host.name);
-    let mut args: Vec<&OsStr> = ["s_client", "-connect", &connect].map(OsStr::new).to_vec();
+    // `-4`: IPv6 is not supported, also for names that resolve to it.
+    let mut args: Vec<&OsStr> = ["s_client", "-connect", &connect, "-4"]
+        .map(OsStr::new)
+        .to_vec();
     let name = OsStr::new(&host.name);
     match host.kind {
         Kind::Dns => args.extend([
@@ -637,6 +652,9 @@ pub fn probe(host: &Host, port: u16, ca_file: Option<&OsStr>) -> Result<String, 
     let probe = invoke(&provider, &probe_args(host, port, ca_file))?;
     if !probe.status.success() {
         return Err(probe_failure(probe.status.code(), &probe.stderr));
+    }
+    if requests_client_certificate(&probe.stderr) {
+        return Err(CLIENT_CERTIFICATE_REQUESTED.to_owned());
     }
     let evidence = parse_evidence(host.kind, &probe.stderr)
         .map_err(|reason| format!("incomplete provider evidence: {reason}"))?;
