@@ -12,19 +12,20 @@ discovery, harvest-now-decrypt-later (HNDL) risk analysis, compatibility
 testing, post-quantum key management, hybrid cryptography, cryptographic
 agility, migration verification and isolated quantum research.
 
-Only a first, limited textual discovery and a first, algorithm-level HNDL
-planning indicator exist today (see below); the other capabilities do not
-exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
+Only a first, limited textual discovery, a first, algorithm-level HNDL
+planning indicator and a single-endpoint TLS 1.3 negotiation observation
+exist today (see below); the other capabilities do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
 planned missions; a roadmap entry is not a commitment or an implementation.
 
 ## Current implementation status
 
 Version `0.1.0` contains the engineering foundation, a cryptographic registry,
-a textual discovery scanner and an informational HNDL assessment:
+a textual discovery scanner, an informational HNDL assessment and a TLS 1.3
+negotiation inspector:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan` and `risk` commands.
+  `registry`, `scan`, `risk` and `radar` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -38,13 +39,21 @@ a textual discovery scanner and an informational HNDL assessment:
   scenario the operator declares. Not a prediction, risk score,
   exploitability finding or compliance judgment. See
   [docs/RISK.md](docs/RISK.md).
-- Unit tests for the registry data, the discovery engine and the risk rules,
-  and integration tests that run the compiled binary.
+- `horizon-pq radar probe`: an **active** probe that performs one verified
+  TLS 1.3 handshake with one endpoint through the local OpenSSL executable
+  and reports whether the negotiated key agreement group is classical,
+  hybrid post-quantum or unknown. It says nothing about post-quantum
+  authentication and is not a security verdict. See
+  [docs/RADAR.md](docs/RADAR.md).
+- Unit tests for the registry data, the discovery engine, the risk rules and
+  the radar parsers, and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- No network access and no file writes. `scan` and `risk scan` read local
-  files and directories (read-only) below the directory they are given; all
-  other commands read no files.
+- Only `radar probe` uses the network and runs a subprocess (`openssl`);
+  `registry`, `scan` and `risk` are offline. HORIZON-PQ writes no files.
+  `scan` and `risk scan` read local files and directories (read-only) below
+  the directory they are given; `radar probe` has the provider read the
+  `--ca-file` and its own configuration and trust store.
 
 ## Supported platform
 
@@ -60,7 +69,8 @@ edition.
 cargo build --locked --release
 ```
 
-Run the tests:
+Run the tests. The `radar` tests require OpenSSL 3.5.0 or later on `PATH`
+and loopback networking:
 
 ```bash
 cargo test --locked
@@ -83,6 +93,8 @@ cargo test --locked
     --migration-years 3 --horizon-years 12 --exposure possible \
     --usage confidentiality
 ./target/release/horizon-pq risk --help
+./target/release/horizon-pq radar probe localhost --port 48443 --ca-file ca.pem
+./target/release/horizon-pq radar --help
 ```
 
 | Invocation | Output | Exit code |
@@ -98,6 +110,9 @@ cargo test --locked
 | `horizon-pq risk assess <ALGORITHM> <SCENARIO>` | assessment on stdout | 0, whatever the outcome |
 | `horizon-pq risk scan <DIRECTORY> <SCENARIO>` | directory assessment on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq risk --help` | risk help and scenario options on stdout | 0 |
+| `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
+| `horizon-pq radar --help` | radar help on stdout | 0 |
+| `radar probe` provider, connection, verification, limit or evidence failure | error on stderr | 1 |
 | unknown algorithm identifier | error on stderr | 2 |
 | `scan` or `risk scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan` or `risk scan` directory cannot be accessed or read | error on stderr | 1 |
@@ -138,11 +153,18 @@ outcome means that anything is secure. `risk scan` applies one shared
 scenario to every textual finding. See [docs/RISK.md](docs/RISK.md) for the
 rules, outcomes, sources and limitations.
 
+`radar probe` connects to the host and port you name; probe only endpoints
+you are authorized to connect to. It needs OpenSSL 3.5.0 or later at run
+time (verified with 4.0.3 on Fedora 45) and trusts the `openssl` executable
+found on your `PATH`. See [docs/RADAR.md](docs/RADAR.md).
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
 - [docs/DISCOVERY.md](docs/DISCOVERY.md): discovery engine, limits and
   limitations.
+- [docs/RADAR.md](docs/RADAR.md): TLS 1.3 negotiation inspector, provider
+  contract, trust and limits.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
   and sources.
 - [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and
