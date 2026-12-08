@@ -454,19 +454,18 @@ fn accept_one(listener: &TcpListener, deadline: Instant, stop: &AtomicBool) -> O
     }
 }
 
-/// Accepts one client on `listener`, closes the listener and forwards the
+/// Accepts one client on `listener`, never a second, and forwards the
 /// byte stream to and from `server` under `scenario` until both directions
 /// end, `stop` is set or `deadline` passes.
 fn relay(
-    listener: TcpListener,
+    listener: &TcpListener,
     server: SocketAddr,
     scenario: Scenario,
     deadline: Instant,
     stop: &AtomicBool,
 ) -> Result<Relayed, RelayFailure> {
-    let client = accept_one(&listener, deadline, stop).ok_or(RelayFailure::NoClient)?;
+    let client = accept_one(listener, deadline, stop).ok_or(RelayFailure::NoClient)?;
     let accepted = Instant::now();
-    drop(listener);
     let timeout = CONNECT_TIMEOUT
         .min(deadline.saturating_duration_since(accepted))
         .max(Duration::from_millis(1));
@@ -812,6 +811,31 @@ impl Drop for Server {
     }
 }
 
+/// Relays on a second thread while `client` runs; a failed client stops the
+/// relay. Returns when both have finished.
+///
+/// The listener is closed only after `client` has returned: closing it
+/// earlier would reset a client queued behind another peer's connection, and
+/// that reset cannot be told apart from the scenario ending the connection.
+fn relay_while<T, E>(
+    listener: TcpListener,
+    server: SocketAddr,
+    scenario: Scenario,
+    deadline: Instant,
+    client: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Result<Relayed, RelayFailure>) {
+    let stop = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let relaying = scope.spawn(|| relay(&listener, server, scenario, deadline, &stop));
+        let finished = client();
+        if finished.is_err() {
+            stop.store(true, Ordering::SeqCst);
+        }
+        // The relay has no panicking operation.
+        (finished, relaying.join().expect("relay thread panicked"))
+    })
+}
+
 /// One server, relay and client; `Err` is why the laboratory failed. No
 /// process or thread outlives the call.
 fn attempt(
@@ -842,17 +866,10 @@ fn attempt(
     args.extend(["-CAfile".into(), directory.file("ca.pem")]);
     args.extend(arguments(["-no-CApath", "-no-CAstore"]));
 
-    let stop = AtomicBool::new(false);
     let upstream = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let (client, relayed) = thread::scope(|scope| {
-        let relaying = scope.spawn(|| relay(listener, upstream, scenario, deadline, &stop));
+    let (client, relayed) = relay_while(listener, upstream, scenario, deadline, || {
         let limit = STEP_DEADLINE.min(deadline.saturating_duration_since(Instant::now()));
-        let client = radar::run_bounded(provider, &args, limit);
-        if client.is_err() {
-            stop.store(true, Ordering::SeqCst);
-        }
-        // The relay has no panicking operation.
-        (client, relaying.join().expect("relay thread panicked"))
+        radar::run_bounded(provider, &args, limit)
     });
     let client = client.map_err(|failure| match failure {
         Failure::Spawn => format!(
@@ -1347,7 +1364,7 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
         thread::scope(|scope| {
             let relay = scope.spawn(|| {
                 let deadline = Instant::now() + limit;
-                relay(listener, server_address, scenario, deadline, &stop)
+                relay(&listener, server_address, scenario, deadline, &stop)
             });
             let client = TcpStream::connect(address).expect("connect");
             let (server, _) = upstream.accept().expect("accept");
@@ -1514,7 +1531,7 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
         let go = AtomicBool::new(false);
         let soon = || Instant::now() + Duration::from_millis(100);
         let none = relay(
-            bind_relay().expect("bind"),
+            &bind_relay().expect("bind"),
             unused(),
             Scenario::Baseline,
             soon(),
@@ -1523,7 +1540,7 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
         assert_eq!(none.unwrap_err(), RelayFailure::NoClient);
 
         let stopped = relay(
-            bind_relay().expect("bind"),
+            &bind_relay().expect("bind"),
             unused(),
             Scenario::Baseline,
             Instant::now() + LIMIT,
@@ -1533,7 +1550,7 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
 
         let listener = bind_relay().expect("bind");
         let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
-        let refused = relay(listener, unused(), Scenario::Baseline, soon(), &go);
+        let refused = relay(&listener, unused(), Scenario::Baseline, soon(), &go);
         assert_eq!(refused.unwrap_err(), RelayFailure::Upstream);
         client.set_read_timeout(Some(LIMIT)).expect("timeout");
         assert_eq!(rest(&client), b"");
@@ -1809,5 +1826,50 @@ connect:errno=111
         assert!(LabDirectory::create(&relative).is_none());
         assert_eq!(fs::read_dir(&base).expect("read").count(), 0);
         fs::remove_dir_all(&base).expect("remove");
+    }
+
+    #[test]
+    fn a_second_connection_stays_queued_until_the_client_has_finished() {
+        let upstream = TcpListener::bind("127.0.0.1:0").expect("bind server");
+        let server_address = upstream.local_addr().expect("server address");
+        let listener = bind_relay().expect("bind relay");
+        let address = listener.local_addr().expect("relay address");
+        let connect = || {
+            let stream = TcpStream::connect(address).expect("connect");
+            stream.set_read_timeout(Some(LIMIT)).expect("timeout");
+            stream
+        };
+        let deadline = Instant::now() + LIMIT;
+        // The closure stands for the client process of an attempt.
+        let (client, relayed) = relay_while(
+            listener,
+            server_address,
+            Scenario::Baseline,
+            deadline,
+            || {
+                let first = connect();
+                let (server, _) = upstream.accept().expect("accept");
+                let second = connect();
+                send(&second, b"hello");
+                send(&first, b"ping");
+                assert_eq!(exact(&server, 4), b"ping");
+                finish(&first);
+                finish(&server);
+                assert_eq!(rest(&first), b"");
+                assert_eq!(rest(&server), b"");
+                // Both directions have ended; still no byte and no reset.
+                second
+                    .set_read_timeout(Some(Duration::from_millis(300)))
+                    .expect("timeout");
+                let silence = (&second).read(&mut [0; 1]).map_err(|error| error.kind());
+                assert_eq!(silence, Err(io::ErrorKind::WouldBlock));
+                Ok::<_, ()>(second)
+            },
+        );
+        assert_eq!(relayed.expect("relay").client_to_server.bytes, 4);
+        // Released only now.
+        let second = client.expect("client");
+        second.set_read_timeout(Some(LIMIT)).expect("timeout");
+        assert_eq!(rest(&second), b"");
     }
 }
