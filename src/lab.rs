@@ -3,6 +3,7 @@
 //! applies one fixed stream scenario (spec HPQ-S05).
 
 use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
@@ -165,6 +166,94 @@ fn spread(values: &[u128]) -> Option<(u128, u128, u128)> {
     let upper = sorted[sorted.len() / 2];
     let lower = sorted[(sorted.len() - 1) / 2];
     Some((min, lower + (upper - lower) / 2, max))
+}
+
+/// The port of the server's `ACCEPT 127.0.0.1:<port>` line. Other lines
+/// before it are skipped; any other `ACCEPT` line, the end of the output or
+/// `OUTPUT_LIMIT` bytes without one means there is no port.
+fn accept_port(output: impl Read) -> Option<u16> {
+    let mut output = BufReader::new(output.take(radar::OUTPUT_LIMIT as u64));
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        output.read_until(b'\n', &mut line).ok()?;
+        // Without a newline the output ended, possibly inside the port.
+        let complete = line.strip_suffix(b"\n")?;
+        if complete.starts_with(b"ACCEPT") {
+            return radar::parse_port(complete.strip_prefix(b"ACCEPT 127.0.0.1:")?);
+        }
+    }
+}
+
+/// One of the two compared key agreement groups.
+struct Compared {
+    name: &'static str,
+    kind: &'static str,
+    iana: &'static str,
+}
+
+/// In attempt order.
+const COMPARED: [Compared; 2] = [
+    Compared {
+        name: "x25519",
+        kind: "classical",
+        iana: "0x001D",
+    },
+    Compared {
+        name: "X25519MLKEM768",
+        kind: "hybrid",
+        iana: "0x11EC",
+    },
+];
+
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    Verified,
+    Injected(&'static str),
+    VerificationFailed(String),
+    ClientCertificate,
+    /// Provider exit status; `None` when terminated by a signal.
+    HandshakeFailed(Option<i32>),
+    IncompleteEvidence(String),
+    /// The negotiated group, ready for display.
+    GroupMismatch(String),
+}
+
+/// The outcome of an attempt whose laboratory worked, in frozen precedence.
+fn outcome(
+    requested: &str,
+    injected: Option<&'static str>,
+    code: Option<i32>,
+    stderr: &[u8],
+) -> Outcome {
+    if let Some(reason) = injected {
+        return Outcome::Injected(reason);
+    }
+    if code != Some(0) {
+        if let Some((number, text)) = radar::verify_error(stderr) {
+            return Outcome::VerificationFailed(format!(
+                "provider verify code {}: {}",
+                escape(number),
+                escape(text)
+            ));
+        }
+        if radar::requests_client_certificate(stderr) {
+            return Outcome::ClientCertificate;
+        }
+        return Outcome::HandshakeFailed(code);
+    }
+    if radar::requests_client_certificate(stderr) {
+        return Outcome::ClientCertificate;
+    }
+    let evidence = match radar::parse_evidence(radar::Kind::Ipv4, stderr) {
+        Ok(evidence) => evidence,
+        Err(reason) => return Outcome::IncompleteEvidence(reason),
+    };
+    match radar::classify(evidence.source, evidence.group) {
+        Some(group) if group.name == requested => Outcome::Verified,
+        Some(group) => Outcome::GroupMismatch(group.name.to_owned()),
+        None => Outcome::GroupMismatch(escape(evidence.group)),
+    }
 }
 
 #[cfg(test)]
@@ -363,6 +452,161 @@ mod tests {
         assert_eq!(
             spread(&[u128::MAX, u128::MAX - 2]),
             Some((u128::MAX - 2, u128::MAX - 1, u128::MAX))
+        );
+    }
+
+    #[test]
+    fn accept_line_must_be_the_exact_loopback_form() {
+        let port = |output: &str| accept_port(output.as_bytes());
+        assert_eq!(port("ACCEPT 127.0.0.1:40123\n"), Some(40123));
+        assert_eq!(
+            port("Using default temp DH parameters\n\nACCEPT 127.0.0.1:1\nmore\n"),
+            Some(1)
+        );
+        for output in [
+            "",
+            "ACCEPT\n",
+            "ACCEPT 0.0.0.0:40123\n",
+            "ACCEPT [::]:40123\n",
+            "ACCEPT [::1]:40123\n",
+            "ACCEPT 127.0.0.2:40123\n",
+            "ACCEPT localhost:40123\n",
+            "ACCEPT 127.0.0.1:0\n",
+            "ACCEPT 127.0.0.1:65536\n",
+            "ACCEPT 127.0.0.1:040\n",
+            "ACCEPT 127.0.0.1:40123 \n",
+            // Not terminated: the port may be incomplete.
+            "ACCEPT 127.0.0.1:401",
+            // The first ACCEPT line decides.
+            "ACCEPT 0.0.0.0:5\nACCEPT 127.0.0.1:6\n",
+            " ACCEPT 127.0.0.1:40123\n",
+        ] {
+            assert_eq!(port(output), None, "{output:?}");
+        }
+    }
+
+    #[test]
+    fn accept_line_is_not_searched_beyond_the_output_limit() {
+        let noise = "x\n".repeat(radar::OUTPUT_LIMIT / 2);
+        let output = noise + "ACCEPT 127.0.0.1:40123\n";
+        assert_eq!(accept_port(output.as_bytes()), None);
+        let endless = std::io::repeat(b'x');
+        assert_eq!(accept_port(endless), None);
+    }
+
+    const VERIFIED_X25519: &[u8] = b"Connecting to 127.0.0.1
+CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_256_GCM_SHA384
+Peer certificate: CN=HORIZON-PQ laboratory server
+Hash used: SHA256
+Signature type: ecdsa_secp256r1_sha256
+Verification: OK
+Peer Temp Key: X25519, 253 bits
+DONE
+";
+    const VERIFIED_HYBRID: &[u8] = b"CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_256_GCM_SHA384
+Verification: OK
+Negotiated TLS1.3 group: X25519MLKEM768
+DONE
+";
+    const UNTRUSTED: &[u8] = b"depth=0 CN=HORIZON-PQ laboratory server
+verify error:num=20:unable to get local issuer certificate
+error:0A000086:SSL routines::certificate verify failed
+";
+
+    fn with_request(stderr: &[u8]) -> Vec<u8> {
+        [b"Requested Signature Algorithms: ECDSA\n", stderr].concat()
+    }
+
+    #[test]
+    fn complete_evidence_of_the_requested_group_is_verified() {
+        assert_eq!(
+            outcome("x25519", None, Some(0), VERIFIED_X25519),
+            Outcome::Verified
+        );
+        assert_eq!(
+            outcome("X25519MLKEM768", None, Some(0), VERIFIED_HYBRID),
+            Outcome::Verified
+        );
+    }
+
+    #[test]
+    fn injection_takes_precedence_over_everything_the_client_printed() {
+        for (code, stderr) in [(Some(0), VERIFIED_X25519), (Some(1), UNTRUSTED)] {
+            assert_eq!(
+                outcome("x25519", Some("reason"), code, stderr),
+                Outcome::Injected("reason")
+            );
+        }
+    }
+
+    #[test]
+    fn failed_client_reports_verify_error_then_client_certificate_then_status() {
+        let failed = |stderr: &[u8]| outcome("x25519", None, Some(1), stderr);
+        let verify = Outcome::VerificationFailed(
+            "provider verify code 20: unable to get local issuer certificate".to_owned(),
+        );
+        assert_eq!(failed(UNTRUSTED), verify);
+        assert_eq!(failed(&with_request(UNTRUSTED)), verify);
+        assert_eq!(
+            failed(&with_request(b"alert\n")),
+            Outcome::ClientCertificate
+        );
+        // A non-zero exit is never verified, whatever was printed.
+        assert_eq!(failed(VERIFIED_X25519), Outcome::HandshakeFailed(Some(1)));
+        assert_eq!(
+            outcome("x25519", None, None, b""),
+            Outcome::HandshakeFailed(None)
+        );
+    }
+
+    #[test]
+    fn successful_exit_still_needs_no_certificate_request_and_complete_evidence() {
+        assert_eq!(
+            outcome("x25519", None, Some(0), &with_request(VERIFIED_X25519)),
+            Outcome::ClientCertificate
+        );
+        assert_eq!(
+            outcome("x25519", None, Some(0), b"CONNECTION ESTABLISHED\n"),
+            Outcome::IncompleteEvidence("protocol is not TLS 1.3".to_owned())
+        );
+        assert_eq!(
+            outcome("x25519", None, Some(0), b""),
+            Outcome::IncompleteEvidence("missing connection confirmation".to_owned())
+        );
+    }
+
+    #[test]
+    fn another_group_is_a_mismatch_with_an_escaped_name() {
+        assert_eq!(
+            outcome("x25519", None, Some(0), VERIFIED_HYBRID),
+            Outcome::GroupMismatch("X25519MLKEM768".to_owned())
+        );
+        assert_eq!(
+            outcome("X25519MLKEM768", None, Some(0), VERIFIED_X25519),
+            Outcome::GroupMismatch("x25519".to_owned())
+        );
+        let hostile = b"CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_256_GCM_SHA384
+Verification: OK
+Negotiated TLS1.3 group: \x1b[31mevil\xff
+";
+        assert_eq!(
+            outcome("x25519", None, Some(0), hostile),
+            Outcome::GroupMismatch("\\u{1b}[31mevil\\xff".to_owned())
+        );
+        assert_eq!(
+            outcome(
+                "x25519",
+                None,
+                Some(1),
+                b"verify error:num=7:bad\x1b]0;t\x07\n"
+            ),
+            Outcome::VerificationFailed("provider verify code 7: bad\\u{1b}]0;t\\u{7}".to_owned())
         );
     }
 }
