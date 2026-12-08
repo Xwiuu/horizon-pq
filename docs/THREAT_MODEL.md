@@ -1,16 +1,20 @@
 # Threat Model
 
-This is the initial threat model for HORIZON-PQ `0.1.0`. It covers the
-engineering foundation only and will be revised when an approved mission
-changes what the software does.
+This is the threat model for HORIZON-PQ `0.1.0`. It covers the engineering
+foundation, the cryptographic registry and the textual discovery scanner
+(HPQ-S02), and will be revised when an approved mission changes what the
+software does.
 
 ## Scope
 
-Version `0.1.0` is a command-line program that prints help or version text
-and informational metadata from a built-in, read-only cryptographic algorithm
-registry (see [REGISTRY.md](REGISTRY.md)). It performs no cryptographic
-operations, no network communication and no file
-writes, and it processes no user data beyond its command-line arguments.
+Version `0.1.0` is a command-line program that prints help or version text,
+informational metadata from a built-in, read-only cryptographic algorithm
+registry (see [REGISTRY.md](REGISTRY.md)), and a discovery report produced
+by `scan` (see [DISCOVERY.md](DISCOVERY.md)). Since HPQ-S02 the scope
+includes **reading untrusted local files and paths**: `scan` lists
+directories and reads allowlisted files, read-only, below a directory the
+user names. The program performs no cryptographic operations, no network
+communication, no subprocesses and no file writes.
 
 ## Security assumptions
 
@@ -20,6 +24,9 @@ writes, and it processes no user data beyond its command-line arguments.
   sources.
 - Users understand that the project is experimental, pre-alpha software that
   provides no cryptographic protection.
+- The scanned tree is not concurrently modified by an adversary while it is
+  scanned.
+- The scanner is run as an ordinary user, never with elevated privileges.
 
 ## Assets
 
@@ -32,10 +39,18 @@ writes, and it processes no user data beyond its command-line arguments.
 - **Registry metadata accuracy**: the purposes, standardization status,
   quantum classification, security categories, references and notes shown by
   the registry.
+- **Confidentiality of scanned source**: the content of files the scanner
+  reads (which may include secrets).
+- **Host resources**: memory, CPU time and file descriptors used by a scan.
+- **Terminal integrity**: the user's terminal, which displays names taken
+  from the scanned tree.
 
 ## Trust boundaries
 
 - **Command-line arguments → program**: arguments are untrusted input.
+- **Scanned filesystem → program**: file names, file types, directory
+  structure and file contents under the scanned directory are untrusted
+  input.
 - **Program → stdout/stderr**: output streams may be closed, full or
   redirected.
 - **Contributors → repository**: by project convention, changes are
@@ -54,6 +69,12 @@ writes, and it processes no user data beyond its command-line arguments.
 | Secrets or machine-specific data committed to the repository | Review of tracked files before release; local tooling is excluded from version control. |
 | Users rely on the project for protection it does not provide | Documentation states the experimental status and that no cryptographic protection is provided; no FIPS validation or certification is claimed. |
 | Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
+| Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. |
+| Symbolic link escape out of the scanned tree, or link loops | Symbolic links are never followed: a symbolic link given as the directory is rejected (checked with `lstat`, trailing slashes ignored), and links inside the tree are skipped without being opened. |
+| Resource exhaustion through huge, deep or wide trees, large files or many matches | Limits on directory depth (64), directory entries (100000), eligible files (10000), file size (1 MiB, enforced on the actual read), total bytes read (64 MiB) and findings (10000); reaching a limit stops the scan and is reported as incomplete. |
+| Blocking or side effects from special files (FIFOs, devices, sockets) | Entries that are not regular files or directories are skipped and never opened; an opened file that is not a regular file is not read. |
+| Secret leakage through scanner output | The report never contains file content, snippets or matched lines; only identifier, quantum class, evidence kind, relative path and line number. No root path is printed and nothing is stored or sent. |
+| Misinterpretation of findings as proof of use, vulnerability or safety | Every report ends with a limitations notice; findings are labelled `textual-match`; [DISCOVERY.md](DISCOVERY.md) documents false positives and negatives. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -68,13 +89,33 @@ writes, and it processes no user data beyond its command-line arguments.
 - A private vulnerability reporting channel has not yet been established (see
   [SECURITY.md](../SECURITY.md)).
 
+### Residual risks of `scan`
+
+- **TOCTOU**: an entry's type is checked before it is opened. If an
+  adversary modifies the tree during a scan, a file swapped for a symbolic
+  link could be followed, and a FIFO swapped in after classification could
+  block `open`. Not mitigated; the tree is assumed not to be concurrently
+  modified by an adversary.
+- **Ancestor symbolic links**: only the final component of the directory
+  argument is checked; symbolic links in its parent components are followed
+  by the operating system.
+- **Access times**: reading files and listing directories may update access
+  times, depending on mount options. Contents, modification times and
+  permissions are not changed.
+- **Privileges**: running the scanner with elevated privileges would let it
+  read files the user could not; it must be run as an ordinary user.
+- **File names and line numbers** in a report can themselves reveal
+  information about the scanned source.
+
 ## Security non-goals
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
 - Provide confidentiality, integrity or authenticity for any data.
 - Implement or expose cryptographic algorithms, keys or protocols.
-- Detect, scan or assess cryptographic usage in other systems.
+- Assess cryptographic usage, risk or migration readiness in other systems.
+  `scan` only reports textual occurrences of registry identifiers in local
+  source files; it is not comprehensive and is not a semantic analysis.
 - Defend against an attacker who controls the host, the operating system or
   the build toolchain.
 - Resist side-channel or physical attacks.

@@ -6,19 +6,28 @@ HORIZON-PQ is a **single Cargo package** (`horizon-pq`) that builds a single
 binary (`horizon-pq`):
 
 ```text
-Cargo.toml        package metadata, lint policy (unsafe_code = "forbid")
-Cargo.lock        committed: this is an application
-src/main.rs       CLI: argument handling, rendering and output
-src/registry.rs   static registry data and lookup (with unit tests)
-tests/cli.rs      integration tests that execute the compiled binary
+Cargo.toml          package metadata, lint policy (unsafe_code = "forbid")
+Cargo.lock          committed: this is an application
+src/main.rs         CLI: argument handling, rendering, escaping, exit codes
+src/registry.rs     static registry data and lookup (with unit tests)
+src/discovery.rs    scan traversal and matching (with unit tests)
+tests/cli.rs        integration tests for help, version and registry
+tests/discovery.rs  integration tests for scan (synthetic fixtures)
 ```
+
+The program is three source files: `main.rs` depends on `registry.rs` and
+`discovery.rs`, and `discovery.rs` depends on `registry.rs`.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
-`--help`, `--version` and the `registry` command (`list`, `show`, `--help`),
-renders registry entries as text, writes successful output to stdout and
-errors to stderr, and reports results through its exit code (0 success,
-1 stdout write failure, 2 usage error). The name, version and description it
+`--help`, `--version`, the `registry` command (`list`, `show`, `--help`) and
+the `scan` command (`<DIRECTORY>`, `--help`). It renders registry entries and
+discovery reports as text, escapes every displayed path and echoed argument,
+writes results to stdout and errors to stderr, and reports results through
+its exit code (0 success, 1 incomplete scan, unreadable directory or stdout
+write failure, 2 usage error). For `scan`, it validates the directory
+argument with `lstat` (never following its final component) before calling
+the discovery engine. The name, version and description it
 prints come from Cargo package metadata, not from duplicated literals.
 
 `src/registry.rs` contains only data and lookup: a static, compiled-in array
@@ -28,21 +37,41 @@ from files or the network, and it does not use or call any cryptographic
 provider. Its contents and sources are documented in
 [REGISTRY.md](REGISTRY.md).
 
-There are no libraries, configuration files, network clients or persistent
-state. The program does not write files.
+`src/discovery.rs` implements the discovery engine described in
+[DISCOVERY.md](DISCOVERY.md). It walks the given directory depth-first over
+entries sorted by raw name bytes, classifies each entry (hidden, symbolic
+link, excluded directory, eligible, unsupported extension, special file),
+reads eligible files read-only within resource limits, and matches the
+registry identifiers taken from `registry::all()` in their bytes. It returns
+data (counts, errors, findings, the limit reached) and performs no printing
+and no argument parsing.
+
+Data flow of `scan`:
+
+```text
+arguments -> main.rs (parse, lstat check) -> discovery::scan(root, limits)
+          -> traversal -> read eligible file -> find_matches (registry ids)
+          -> Report -> main.rs (render, escape) -> stdout / stderr / exit code
+```
+
+There are no libraries, configuration files, network clients, subprocesses,
+threads or persistent state. The program does not write files; `scan` only
+reads files and directories below the directory it is given.
 
 ## Future module boundaries (conceptual only)
 
 The capabilities listed in [ROADMAP.md](ROADMAP.md) are expected to require
 separate concerns, for example:
 
-- **Discovery and analysis**: inventorying cryptographic usage and assessing
-  risk, without performing cryptographic operations.
+- **Analysis**: assessing risk from discovered usage, without performing
+  cryptographic operations. (A first textual discovery exists in
+  `src/discovery.rs`; risk assessment does not.)
 - **Cryptographic operations**: key management, signatures and hybrid
   schemes, delegated to reviewed providers.
 - **Research**: experimental simulation and entropy studies.
 
-These boundaries are conceptual. No code, module or crate exists for them,
+Apart from the textual discovery above, these boundaries are conceptual. No
+code, module or crate exists for them,
 and none will be created until a mission approves it. The package will be
 split into modules or crates only when an approved requirement needs it.
 
