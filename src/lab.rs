@@ -660,7 +660,12 @@ struct LabDirectory(PathBuf);
 
 impl LabDirectory {
     /// The first `horizon-pq-lab-<pid>-<k>` below `base` that does not exist.
+    /// A relative `base` is refused: nothing is created in the working
+    /// directory.
     fn create(base: &Path) -> Option<Self> {
+        if !base.is_absolute() {
+            return None;
+        }
         (0..100)
             .map(|k| base.join(format!("horizon-pq-lab-{}-{k}", process::id())))
             // Not recursive: fails for anything already there, links included.
@@ -862,6 +867,30 @@ fn attempt(
             radar::OUTPUT_LIMIT
         ),
     })?;
+    conclude(group, client.status.code(), &client.stderr, relayed)
+}
+
+/// Whether the client reported that its TCP connection was not established.
+fn connect_failed(stderr: &[u8]) -> bool {
+    stderr.split(|byte| *byte == b'\n').any(|line| {
+        line.strip_prefix(b"connect:errno=").is_some_and(|number| {
+            (1..=4).contains(&number.len()) && number.iter().all(u8::is_ascii_digit)
+        })
+    })
+}
+
+/// The attempt from what a client that finished within its bounds and the
+/// relay saw; `Err` is why the laboratory failed.
+fn conclude(
+    group: &str,
+    code: Option<i32>,
+    stderr: &[u8],
+    relayed: Result<Relayed, RelayFailure>,
+) -> Result<Attempt, String> {
+    // Whatever the relay saw then, it was not this client's connection.
+    if connect_failed(stderr) {
+        return Err("TLS client could not connect to the relay".to_owned());
+    }
     let relayed = relayed.map_err(|failure| match failure {
         RelayFailure::NoClient => {
             "relay received no client connection before the attempt deadline".to_owned()
@@ -875,12 +904,7 @@ fn attempt(
         }
     })?;
     Ok(Attempt {
-        outcome: outcome(
-            group,
-            relayed.injected,
-            client.status.code(),
-            &client.stderr,
-        ),
+        outcome: outcome(group, relayed.injected, code, stderr),
         duration_us: relayed.duration.as_micros(),
         client_to_server: relayed.client_to_server,
         server_to_client: relayed.server_to_client,
@@ -1715,5 +1739,75 @@ Measurement notes:
             result.err().as_deref(),
             Some("laboratory deadline of 120 seconds exceeded")
         );
+    }
+
+    /// What `s_client` 4.0.3 prints for a refused connection.
+    const REFUSED: &[u8] = b"error:8000006F:system library:BIO_connect:Connection refused
+connect:errno=111
+";
+
+    #[test]
+    fn only_the_exact_connect_error_line_counts() {
+        assert!(connect_failed(REFUSED));
+        for digits in ["1", "11", "111", "1111"] {
+            assert!(connect_failed(
+                format!("connect:errno={digits}\n").as_bytes()
+            ));
+        }
+        for line in [
+            "connect:errno=",
+            "connect:errno=11111",
+            "connect:errno=111 ",
+            "connect:errno=111x",
+            "connect:errno=-1",
+            "connect:errno= 111",
+            " connect:errno=111",
+            "write:errno=104",
+            "Connect:errno=111",
+            "verify error:num=20:connect:errno=111",
+        ] {
+            assert!(!connect_failed(format!("{line}\n").as_bytes()), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_could_not_connect_is_a_laboratory_failure_before_any_outcome() {
+        let observed = |injected| {
+            Ok(Relayed {
+                client_to_server: Traffic::default(),
+                server_to_client: Traffic::default(),
+                injected,
+                duration: Duration::ZERO,
+            })
+        };
+        // Someone else's bytes triggered the scenario, or the relay failed.
+        for relayed in [
+            observed(Some("disconnected at the first server data")),
+            observed(None),
+            Err(RelayFailure::NoClient),
+            Err(RelayFailure::Deadline),
+        ] {
+            let concluded = conclude("x25519", Some(1), REFUSED, relayed);
+            assert_eq!(
+                concluded.err().as_deref(),
+                Some("TLS client could not connect to the relay")
+            );
+        }
+        let injected = conclude("x25519", Some(1), b"write:errno=104\n", observed(Some("r")));
+        assert_eq!(injected.map(|a| a.outcome), Ok(Outcome::Injected("r")));
+    }
+
+    #[test]
+    fn a_relative_temporary_directory_is_refused() {
+        // Relative to the working directory, but leading to a scratch
+        // directory, so that nothing can appear in the source tree.
+        let base = scratch("relative");
+        let depth = env::current_dir().expect("cwd").components().count() - 1;
+        let relative =
+            PathBuf::from("../".repeat(depth)).join(base.strip_prefix("/").expect("absolute"));
+        assert!(relative.is_relative() && relative.is_dir());
+        assert!(LabDirectory::create(&relative).is_none());
+        assert_eq!(fs::read_dir(&base).expect("read").count(), 0);
+        fs::remove_dir_all(&base).expect("remove");
     }
 }
