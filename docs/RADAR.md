@@ -82,10 +82,10 @@ The probe runs exactly these arguments, each a separate argument:
 
 ```text
 DNS name H:
-  s_client -connect H:PORT -servername H -verify_hostname H
+  s_client -connect H:PORT -4 -servername H -verify_hostname H
            -verify_return_error -tls1_3 -groups GROUPS -brief [TRUST]
 IPv4 address I:
-  s_client -connect I:PORT -noservername -verify_ip I
+  s_client -connect I:PORT -4 -noservername -verify_ip I
            -verify_return_error -tls1_3 -groups GROUPS -brief [TRUST]
 
 GROUPS = X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:x25519:secp256r1:secp384r1
@@ -111,14 +111,13 @@ application data is sent.
 
 ## Network scope
 
-- One probe, at most one TLS handshake, no retries, one host and one port
-  per invocation.
-- The provider resolves DNS names. If a name resolves to several addresses,
-  the provider may try them one after another until a TCP connection
-  succeeds: with OpenSSL 4.0.3, probing `localhost` (`::1` and `127.0.0.1`)
-  on a closed port produced two refused connection attempts. A DNS name may
-  thus be reached over IPv6, although IPv6 literals are not accepted. The
-  report does not show which address was used.
+- One host and one port per invocation, no retries, **at most one TLS
+  handshake**.
+- The provider resolves DNS names to **IPv4 addresses only** (`-4`). If a
+  name has several IPv4 addresses, the provider may try them one after
+  another until one accepts the TCP connection. This is address fallback,
+  never a repeated handshake. The report does not show which address was
+  used. A name without an IPv4 address cannot be probed.
 - Name resolution itself is network traffic to the system's resolvers.
 
 ## Resource limits
@@ -156,6 +155,11 @@ present, the protocol is `TLSv1.3`, the cipher suite is 1 to 64 characters
 of `A-Z`, `0-9` and `_`, verification is `OK`, the peer name is present and
 non-empty for a DNS target (and absent for an IPv4 target), and **exactly
 one** of the two group lines is present with a non-empty value.
+
+One more line is checked first: any line starting with
+`Requested Signature Algorithms:` means that the server asked for a client
+certificate. The probe then fails, whatever the exit status and the other
+lines (a certificate verification error is still reported as such).
 
 `-brief` reports the group in two forms: classical (EC)DHE groups as
 `Peer Temp Key`, KEM-based groups as `Negotiated TLS1.3 group`. This output
@@ -266,6 +270,7 @@ reported. Runtime errors are checked in this order:
 | `error: TLS provider output exceeded 262144 bytes and was terminated` | output limit |
 | `error: unsupported TLS provider: OpenSSL 3.5.0 or later is required` | version check |
 | `error: peer verification failed: <TEXT> (provider verify code <N>)` | chain, name or address did not verify |
+| `error: TLS 1.3 handshake not completed: the server requested a client certificate, which radar does not provide` | the server sent a certificate request, whether the certificate is required or optional |
 | `error: TLS 1.3 handshake not completed (provider exit status <N>)` | any other provider failure: unreachable or closed port, name resolution, no TLS 1.3, no common group, or a `--ca-file` without usable PEM certificates |
 | `error: TLS 1.3 handshake not completed (provider terminated by signal)` | provider killed by a signal |
 | `error: incomplete provider evidence: <reason>` | exit status 0 without complete evidence |
@@ -309,17 +314,19 @@ Ctrl-C and delete the directory, which holds the throwaway private keys.
   every downgrade.
 - Peer authentication algorithms are not assessed; no post-quantum
   authentication is claimed.
-- **Servers that require a client certificate give inconsistent results.**
-  No client certificate is ever offered. In TLS 1.3 the client completes its
-  side of the handshake before the server rejects it, and the provider may
-  exit successfully before the rejection arrives. In a loopback test with
-  OpenSSL 4.0.3, 6 of 200 probes printed a completed, verified report and
-  194 failed with `handshake not completed`. A completed report therefore
-  does not show that the server accepted the connection. The group in it is
-  the one negotiated in that handshake.
+- **Servers that request a client certificate (mutual TLS) are not
+  supported**, including servers for which the certificate is optional and
+  that would have accepted the connection. No client certificate is ever
+  offered. In TLS 1.3 the client completes its side of the handshake before
+  the server can reject a missing certificate, and the provider may then
+  exit successfully; reporting every such request as not completed avoids a
+  false completed result.
+- A completed report describes the handshake. It does not show that the
+  server would go on to accept the connection or any request.
 - STARTTLS-style protocols, QUIC and anything other than TLS 1.3 over TCP
   are not supported.
-- IPv6 literals are not supported.
+- IPv6 is not supported: literals are rejected and names are resolved to
+  IPv4 only.
 - Standalone ML-KEM is not recognized.
 - Depends on the local OpenSSL executable, its configuration and its output
   wording.
