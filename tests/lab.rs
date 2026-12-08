@@ -456,3 +456,36 @@ fn provider_arguments_and_laboratory_files_are_exactly_as_specified() {
     let files = fs::read_to_string(fake.0.join("files")).expect("files");
     assert_eq!(files, "ca.pem\nserver.key\nserver.pem\n".repeat(2));
 }
+
+#[test]
+fn a_client_refused_by_the_relay_is_a_laboratory_failure() {
+    // The real client, sent to a port without a listener: it never reaches
+    // the relay, as when another process took the relay's one connection.
+    let fake = provider(
+        "[ \"$1\" = s_client ] && exec {real} \"$@\" -connect 127.0.0.1:1\n\
+         exec {real} \"$@\"",
+    );
+    failure_with(
+        &fake,
+        "laboratory failure in x25519 attempt 1: TLS client could not connect to the relay",
+    );
+}
+
+#[test]
+fn a_relative_tmpdir_is_refused_and_nothing_is_created() {
+    let cwd = TempDir::new();
+    fs::create_dir(cwd.0.join("tmp")).expect("create");
+    let output = binary()
+        .args(["lab", "compare", "--scenario", "baseline", "--runs", "1"])
+        .current_dir(&cwd.0)
+        .env("TMPDIR", "tmp")
+        .output()
+        .expect("failed to execute horizon-pq");
+    assert_output(
+        &output,
+        "",
+        "error: cannot create laboratory directory\n",
+        1,
+    );
+    assert_eq!(fs::read_dir(cwd.0.join("tmp")).expect("read").count(), 0);
+}
