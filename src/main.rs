@@ -44,6 +44,22 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " risk <COMMAND>\n",
+            "       ",
+            name!(),
+            " radar <COMMAND>\n",
+        )
+    };
+}
+
+macro_rules! radar_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " radar probe <HOST> --port <PORT> [--ca-file <FILE>]\n",
+            "       ",
+            name!(),
+            " radar --help\n",
         )
     };
 }
@@ -105,6 +121,7 @@ const HELP: &str = concat!(
     "  registry   Query the built-in cryptographic algorithm registry\n",
     "  scan       Find textual algorithm references in local source files\n",
     "  risk       Assess HNDL migration-planning indicators for a scenario\n",
+    "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -187,6 +204,27 @@ Limitations:
   flows are not assessed. HORIZON-PQ provides no cryptographic protection.
   Details: docs/RISK.md
 ";
+const RADAR_USAGE: &str = radar_usage!();
+const RADAR_HELP: &str = concat!(
+    "Observe the TLS 1.3 key agreement group negotiated with one explicit endpoint,\n",
+    "using the local OpenSSL executable. Active network probe: one connection, no\n",
+    "retries. Informational: not a vulnerability scan or a security verdict.\n",
+    "\n",
+    radar_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  <HOST>            DNS hostname or IPv4 address (no lists, ranges or wildcards)\n",
+    "  --port <PORT>     TCP port from 1 to 65535 (required)\n",
+    "  --ca-file <FILE>  Trust only the PEM CA certificates in FILE instead of the\n",
+    "                    provider's default trust store\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Verified TLS 1.3 observation completed, whatever the group classification\n",
+    "  1  Provider missing or unsupported, connection, handshake or verification\n",
+    "     failure, timeout, output limit, incomplete provider evidence, or output\n",
+    "     write failure\n",
+    "  2  Usage error\n",
+);
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -198,6 +236,9 @@ fn main() -> ExitCode {
         }
         if first == "risk" {
             return finish(risk(rest));
+        }
+        if first == "radar" {
+            return finish(radar(rest));
         }
     }
     match run(&args) {
@@ -358,6 +399,10 @@ impl Outcome {
 
     fn risk_usage_error(first_line: String) -> Self {
         Self::error(2, format!("{first_line}\n{RISK_USAGE}"))
+    }
+
+    fn radar_usage_error(first_line: String) -> Self {
+        Self::error(2, format!("{first_line}\n{RADAR_USAGE}"))
     }
 
     fn success(stdout: String) -> Self {
@@ -905,4 +950,90 @@ fn render_risk_report(report: &Report, scenario: &Scenario) -> String {
     out.push('\n');
     out.push_str(RISK_LIMITATIONS);
     out
+}
+
+fn radar(args: &[OsString]) -> Outcome {
+    let (host, port, ca_file) = match parse_radar(args) {
+        Ok(RadarCommand::Help) => return Outcome::success(RADAR_HELP.to_owned()),
+        Ok(RadarCommand::Probe(host, port, ca_file)) => (host, port, ca_file),
+        Err(first_line) => return Outcome::radar_usage_error(first_line),
+    };
+    match radar::probe(&host, port, ca_file) {
+        Ok(report) => Outcome::success(report),
+        Err(message) => Outcome::error(1, format!("error: {message}\n")),
+    }
+}
+
+enum RadarCommand<'a> {
+    Help,
+    Probe(radar::Host, u16, Option<&'a OsStr>),
+}
+
+/// Parses the arguments after `radar`; `Err` holds the first line of the
+/// usage error.
+fn parse_radar(args: &[OsString]) -> Result<RadarCommand<'_>, String> {
+    let rejected = |what: &str, arg: &OsString| format!("{what} '{}'", escape(arg.as_bytes()));
+    let Some((command, rest)) = args.split_first() else {
+        return Err("error: missing radar command".to_owned());
+    };
+    match command.as_bytes() {
+        b"--help" => {
+            return match rest.first() {
+                Some(extra) => Err(rejected("error: unexpected argument", extra)),
+                None => Ok(RadarCommand::Help),
+            };
+        }
+        b"probe" => {}
+        _ => return Err(rejected("error: unrecognized radar command", command)),
+    }
+    let Some((target, options)) = rest.split_first() else {
+        return Err("error: missing host argument".to_owned());
+    };
+    if target.as_bytes().starts_with(b"-") {
+        return Err(rejected("error: unrecognized option", target));
+    }
+    let host = radar::parse_host(target.as_bytes()).ok_or_else(|| {
+        format!(
+            "{}: expected a DNS hostname or an IPv4 unicast address",
+            rejected("error: invalid host", target)
+        )
+    })?;
+
+    let mut port: Option<u16> = None;
+    let mut ca_file: Option<&OsStr> = None;
+    let mut tokens = options.iter();
+    while let Some(token) = tokens.next() {
+        let (name, seen) = match token.as_bytes() {
+            b"--port" => ("--port", port.is_some()),
+            b"--ca-file" => ("--ca-file", ca_file.is_some()),
+            other if other.starts_with(b"-") => {
+                return Err(rejected("error: unrecognized option", token));
+            }
+            _ => return Err(rejected("error: unexpected argument", token)),
+        };
+        if seen {
+            return Err(format!("error: duplicate option '{name}'"));
+        }
+        let Some(value) = tokens.next() else {
+            return Err(format!("error: missing value for '{name}'"));
+        };
+        let invalid = |expected: &str| {
+            format!(
+                "error: invalid value '{}' for '{name}': expected {expected}",
+                escape(value.as_bytes())
+            )
+        };
+        if name == "--port" {
+            port = Some(
+                radar::parse_port(value.as_bytes())
+                    .ok_or_else(|| invalid("an integer from 1 to 65535"))?,
+            );
+        } else if value.is_empty() || value.as_bytes().starts_with(b"-") {
+            return Err(invalid("a file path"));
+        } else {
+            ca_file = Some(value);
+        }
+    }
+    let port = port.ok_or_else(|| "error: missing required option '--port'".to_owned())?;
+    Ok(RadarCommand::Probe(host, port, ca_file))
 }
