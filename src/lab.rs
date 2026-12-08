@@ -3,6 +3,7 @@
 //! applies one fixed stream scenario (spec HPQ-S05).
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStrExt;
@@ -45,7 +46,30 @@ impl Scenario {
             Self::Disconnect => "disconnect",
         }
     }
+
+    /// The rule as the report states it.
+    fn description(self) -> &'static str {
+        match self {
+            Self::Baseline => "forward each relay read unchanged in one write",
+            Self::Latency => "wait 50 ms before forwarding each relay read, in each direction",
+            Self::Chunking => "forward each relay read in writes of at most 32 bytes",
+            Self::ByteBudget => {
+                "stop the connection when client-to-server forwarding would exceed 1024 bytes"
+            }
+            Self::Disconnect => {
+                "stop the connection at the first server-to-client data, forwarding none of it"
+            }
+        }
+    }
 }
+
+const NOTES: &str = "\
+Measurement notes:
+  - Duration: from the relay accepting the client connection until both directions ended; includes TCP connect, TLS handshake, certificate verification, injected delays and close; not handshake latency alone.
+  - Forwarded bytes: TCP payload bytes written by the relay; not key sizes, TLS record sizes or IP packet sizes.
+  - Relay writes are write calls; TCP may merge or split them, so they are not packets or IP fragments.
+  - Loopback on one host with a small sample: no network latency, statistical significance or production compatibility is implied.
+";
 
 /// Relay buffer, one per direction.
 const BUFFER: usize = 16_384;
@@ -463,6 +487,149 @@ fn relay(
         injected,
         duration,
     })
+}
+
+/// One finished attempt as reported.
+struct Attempt {
+    outcome: Outcome,
+    duration_us: u128,
+    client_to_server: Traffic,
+    server_to_client: Traffic,
+}
+
+/// Attempts per group, indexed like `COMPARED`, each in run order.
+type Results = [Vec<Attempt>; 2];
+
+/// Attempts that are neither verified nor ended by the scenario.
+fn unexpected(results: &Results) -> usize {
+    results
+        .iter()
+        .flatten()
+        .filter(|attempt| !matches!(attempt.outcome, Outcome::Verified | Outcome::Injected(_)))
+        .count()
+}
+
+fn render(
+    scenario: Scenario,
+    runs: u8,
+    version: &[u8],
+    results: &Results,
+    duration_ms: u128,
+) -> String {
+    let mut out = format!(
+        "HORIZON-PQ lab compare\n\
+         Mode: local laboratory on IPv4 loopback (127.0.0.1 only), sequential attempts, no retries\n\
+         \n\
+         Scenario: {}\n\
+         Scenario rule: {}\n\
+         Runs per group: {runs}\n\
+         Attempt order: per run, x25519 then X25519MLKEM768\n\
+         Provider: {}\n\
+         Server and client: OpenSSL s_server and s_client, new processes for every attempt\n\
+         TLS: version 1.3 only; one group configured on both sides; session tickets and session cache disabled; no client certificate\n\
+         Trust: ephemeral laboratory CA created for this command and deleted afterwards\n\
+         Peer verification: certificate chain and IPv4 address 127.0.0.1\n\
+         \n",
+        scenario.name(),
+        scenario.description(),
+        escape(version),
+    );
+    for (group, attempts) in COMPARED.iter().zip(results) {
+        render_group(&mut out, group, attempts);
+    }
+    let _ = writeln!(
+        out,
+        "\nExperiment duration: {duration_ms} ms (whole command, including certificate generation and process startup)"
+    );
+    out.push('\n');
+    out.push_str(NOTES);
+    out
+}
+
+fn render_group(out: &mut String, group: &Compared, attempts: &[Attempt]) {
+    let count = |wanted: fn(&Outcome) -> bool| {
+        attempts
+            .iter()
+            .filter(|attempt| wanted(&attempt.outcome))
+            .count()
+    };
+    let verified = count(|outcome| *outcome == Outcome::Verified);
+    let injected = count(|outcome| matches!(outcome, Outcome::Injected(_)));
+    let _ = writeln!(
+        out,
+        "Group {} ({}, IANA {})",
+        group.name, group.kind, group.iana
+    );
+    let _ = writeln!(out, "  Attempts: {}", attempts.len());
+    let _ = writeln!(out, "  Verified: {verified}");
+    let _ = writeln!(out, "  Ended by injected condition: {injected}");
+    let _ = writeln!(
+        out,
+        "  Unexpected outcomes: {}",
+        attempts.len() - verified - injected
+    );
+    for (index, attempt) in attempts.iter().enumerate() {
+        let (label, detail) = match &attempt.outcome {
+            Outcome::Verified => ("VERIFIED", None),
+            Outcome::Injected(reason) => ("INJECTED_TERMINATION", Some((*reason).to_owned())),
+            Outcome::VerificationFailed(detail) => ("VERIFICATION_FAILED", Some(detail.clone())),
+            Outcome::ClientCertificate => ("CLIENT_CERTIFICATE_REQUESTED", None),
+            Outcome::HandshakeFailed(code) => (
+                "HANDSHAKE_FAILED",
+                Some(code.map_or_else(
+                    || "provider terminated by signal".to_owned(),
+                    |code| format!("provider exit status {code}"),
+                )),
+            ),
+            Outcome::IncompleteEvidence(reason) => ("INCOMPLETE_EVIDENCE", Some(reason.clone())),
+            Outcome::GroupMismatch(_) => ("GROUP_MISMATCH", None),
+        };
+        let detail = detail.map_or_else(String::new, |detail| format!(" ({detail})"));
+        let negotiated = match &attempt.outcome {
+            Outcome::Verified => group.name,
+            Outcome::GroupMismatch(other) => other,
+            _ => "none",
+        };
+        let injected = match attempt.outcome {
+            Outcome::Injected(_) => "yes",
+            _ => "no",
+        };
+        let (up, down) = (attempt.client_to_server, attempt.server_to_client);
+        let _ = writeln!(
+            out,
+            "  Attempt {}: {label}{detail}; negotiated {negotiated}; duration {} us; \
+             forwarded client->server {} B, server->client {} B; relay writes {}/{}; \
+             injected termination: {injected}",
+            index + 1,
+            attempt.duration_us,
+            up.bytes,
+            down.bytes,
+            up.writes,
+            down.writes,
+        );
+    }
+    let aggregate = |value: fn(&Attempt) -> u128| {
+        let values: Vec<u128> = attempts
+            .iter()
+            .filter(|attempt| attempt.outcome == Outcome::Verified)
+            .map(value)
+            .collect();
+        spread(&values).map(|(min, median, max)| format!("min {min} median {median} max {max}"))
+    };
+    // `usize` always fits in `u128`.
+    let aggregates = (
+        aggregate(|attempt| attempt.duration_us),
+        aggregate(|attempt| attempt.client_to_server.bytes as u128),
+        aggregate(|attempt| attempt.server_to_client.bytes as u128),
+    );
+    let _ = match aggregates {
+        (Some(duration), Some(up), Some(down)) => writeln!(
+            out,
+            "  Verified attempts (n={verified}): duration us {duration}; \
+             client->server B {up}; server->client B {down}"
+        ),
+        _ => writeln!(out, "  Verified attempts (n=0): no aggregates"),
+    };
 }
 
 #[cfg(test)]
@@ -1028,5 +1195,141 @@ Negotiated TLS1.3 group: \x1b[31mevil\xff
         assert_eq!(refused.unwrap_err(), RelayFailure::Upstream);
         client.set_read_timeout(Some(LIMIT)).expect("timeout");
         assert_eq!(rest(&client), b"");
+    }
+
+    fn attempt(outcome: Outcome, duration_us: u128, up: usize, down: usize) -> Attempt {
+        let traffic = |bytes| Traffic {
+            bytes,
+            writes: bytes / 100,
+        };
+        Attempt {
+            outcome,
+            duration_us,
+            client_to_server: traffic(up),
+            server_to_client: traffic(down),
+        }
+    }
+
+    #[test]
+    fn report_text_is_exact() {
+        let results: Results = [
+            vec![
+                attempt(Outcome::Verified, 3000, 300, 900),
+                attempt(Outcome::Verified, 1000, 320, 800),
+            ],
+            vec![
+                attempt(
+                    Outcome::Injected("byte budget of 1024 bytes client to server exceeded"),
+                    500,
+                    0,
+                    0,
+                ),
+                attempt(Outcome::HandshakeFailed(Some(1)), 700, 1400, 100),
+            ],
+        ];
+        let expected = "\
+HORIZON-PQ lab compare
+Mode: local laboratory on IPv4 loopback (127.0.0.1 only), sequential attempts, no retries
+
+Scenario: byte-budget
+Scenario rule: stop the connection when client-to-server forwarding would exceed 1024 bytes
+Runs per group: 2
+Attempt order: per run, x25519 then X25519MLKEM768
+Provider: OpenSSL 4.0.3 \\u{1b}[2J
+Server and client: OpenSSL s_server and s_client, new processes for every attempt
+TLS: version 1.3 only; one group configured on both sides; session tickets and session cache disabled; no client certificate
+Trust: ephemeral laboratory CA created for this command and deleted afterwards
+Peer verification: certificate chain and IPv4 address 127.0.0.1
+
+Group x25519 (classical, IANA 0x001D)
+  Attempts: 2
+  Verified: 2
+  Ended by injected condition: 0
+  Unexpected outcomes: 0
+  Attempt 1: VERIFIED; negotiated x25519; duration 3000 us; forwarded client->server 300 B, server->client 900 B; relay writes 3/9; injected termination: no
+  Attempt 2: VERIFIED; negotiated x25519; duration 1000 us; forwarded client->server 320 B, server->client 800 B; relay writes 3/8; injected termination: no
+  Verified attempts (n=2): duration us min 1000 median 2000 max 3000; client->server B min 300 median 310 max 320; server->client B min 800 median 850 max 900
+Group X25519MLKEM768 (hybrid, IANA 0x11EC)
+  Attempts: 2
+  Verified: 0
+  Ended by injected condition: 1
+  Unexpected outcomes: 1
+  Attempt 1: INJECTED_TERMINATION (byte budget of 1024 bytes client to server exceeded); negotiated none; duration 500 us; forwarded client->server 0 B, server->client 0 B; relay writes 0/0; injected termination: yes
+  Attempt 2: HANDSHAKE_FAILED (provider exit status 1); negotiated none; duration 700 us; forwarded client->server 1400 B, server->client 100 B; relay writes 14/1; injected termination: no
+  Verified attempts (n=0): no aggregates
+
+Experiment duration: 42 ms (whole command, including certificate generation and process startup)
+
+Measurement notes:
+  - Duration: from the relay accepting the client connection until both directions ended; includes TCP connect, TLS handshake, certificate verification, injected delays and close; not handshake latency alone.
+  - Forwarded bytes: TCP payload bytes written by the relay; not key sizes, TLS record sizes or IP packet sizes.
+  - Relay writes are write calls; TCP may merge or split them, so they are not packets or IP fragments.
+  - Loopback on one host with a small sample: no network latency, statistical significance or production compatibility is implied.
+";
+        let report = render(
+            Scenario::ByteBudget,
+            2,
+            b"OpenSSL 4.0.3 \x1b[2J",
+            &results,
+            42,
+        );
+        assert_eq!(report, expected);
+        assert_eq!(unexpected(&results), 1);
+    }
+
+    #[test]
+    fn outcome_labels_and_scenario_rule_texts_are_exact() {
+        for (outcome, text) in [
+            (
+                Outcome::VerificationFailed("provider verify code 20: x".to_owned()),
+                "VERIFICATION_FAILED (provider verify code 20: x); negotiated none",
+            ),
+            (
+                Outcome::ClientCertificate,
+                "CLIENT_CERTIFICATE_REQUESTED; negotiated none",
+            ),
+            (
+                Outcome::HandshakeFailed(None),
+                "HANDSHAKE_FAILED (provider terminated by signal); negotiated none",
+            ),
+            (
+                Outcome::IncompleteEvidence("missing negotiated group".to_owned()),
+                "INCOMPLETE_EVIDENCE (missing negotiated group); negotiated none",
+            ),
+            (
+                Outcome::GroupMismatch("secp256r1".to_owned()),
+                "GROUP_MISMATCH; negotiated secp256r1",
+            ),
+        ] {
+            let results = [vec![attempt(outcome, 1, 0, 0)], Vec::new()];
+            let report = render(Scenario::Baseline, 1, b"v", &results, 0);
+            assert!(report.contains(&format!("  Attempt 1: {text}; duration 1 us;")));
+            assert_eq!(unexpected(&results), 1);
+        }
+        for (scenario, rule) in [
+            (
+                Scenario::Baseline,
+                "forward each relay read unchanged in one write",
+            ),
+            (
+                Scenario::Latency,
+                "wait 50 ms before forwarding each relay read, in each direction",
+            ),
+            (
+                Scenario::Chunking,
+                "forward each relay read in writes of at most 32 bytes",
+            ),
+            (
+                Scenario::ByteBudget,
+                "stop the connection when client-to-server forwarding would exceed 1024 bytes",
+            ),
+            (
+                Scenario::Disconnect,
+                "stop the connection at the first server-to-client data, forwarding none of it",
+            ),
+        ] {
+            let report = render(scenario, 1, b"v", &Default::default(), 0);
+            assert!(report.contains(&format!("\nScenario rule: {rule}\n")));
+        }
     }
 }
