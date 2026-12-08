@@ -6,8 +6,10 @@ changes what the software does.
 
 ## Scope
 
-Version `0.1.0` is a command-line program that prints help or version text.
-It performs no cryptographic operations, no network communication and no file
+Version `0.1.0` is a command-line program that prints help or version text
+and informational metadata from a built-in, read-only cryptographic algorithm
+registry (see [REGISTRY.md](REGISTRY.md)). It performs no cryptographic
+operations, no network communication and no file
 writes, and it processes no user data beyond its command-line arguments.
 
 ## Security assumptions
@@ -27,6 +29,9 @@ writes, and it processes no user data beyond its command-line arguments.
   `Cargo.lock`.
 - **Accuracy of security claims**: documentation must not overstate what the
   project provides; misleading claims could cause users to rely on it.
+- **Registry metadata accuracy**: the purposes, standardization status,
+  quantum classification, security categories, references and notes shown by
+  the registry.
 
 ## Trust boundaries
 
@@ -43,11 +48,12 @@ writes, and it processes no user data beyond its command-line arguments.
 
 | Threat | Current mitigation |
 |---|---|
-| Malformed or non-UTF-8 arguments cause a panic or undefined behavior | Arguments read with `args_os()`; anything other than `--help` or `--version` is rejected with exit code 2; unsafe code is forbidden. |
+| Malformed or non-UTF-8 arguments cause a panic or undefined behavior | Arguments read with `args_os()`; anything outside the documented commands is rejected with exit code 2; unsafe code is forbidden. |
 | Output write failure causes a panic or a misleading success status | Write errors are handled and reported with exit code 1. |
 | Supply-chain compromise through dependencies | No third-party dependencies; `Cargo.lock` committed; builds use `--locked`. |
 | Secrets or machine-specific data committed to the repository | Review of tracked files before release; local tooling is excluded from version control. |
 | Users rely on the project for protection it does not provide | Documentation states the experimental status and that no cryptographic protection is provided; no FIPS validation or certification is claimed. |
+| Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -56,6 +62,9 @@ writes, and it processes no user data beyond its command-line arguments.
 - The project has not been validated or certified under FIPS 140-3, FIPS 203,
   FIPS 204, FIPS 205 or any other standard or program.
 - Only Linux x86-64 is tested.
+- The registry is a snapshot verified on 2026-12-08. It can become outdated
+  when standards are revised, withdrawn or corrected, or when new
+  cryptanalysis is published, until it is reviewed again.
 - A private vulnerability reporting channel has not yet been established (see
   [SECURITY.md](../SECURITY.md)).
 
