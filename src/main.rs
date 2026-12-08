@@ -1,5 +1,6 @@
 mod discovery;
 mod registry;
+mod risk;
 
 use std::env;
 use std::ffi::OsString;
