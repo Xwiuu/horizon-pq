@@ -116,7 +116,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | False successful or false hybrid laboratory result | Each attempt needs a successful client exit, TLS 1.3, verification of the laboratory chain and address, and exactly the requested group; both sides offer only that group; a client certificate request is never a success; an injected condition takes precedence over anything the client printed. |
 | Laboratory key exposure or use of a global trust store | Directory created anew with mode 0700, never reused or followed; CA key deleted after signing; directory removed on every handled path; the client trusts only the laboratory CA; no trust store is changed. |
 | TLS interception by the relay | The relay copies opaque bytes; it has no keys and no TLS code. |
-| Another process's connection judged as the client's | A client that reports a failed TCP connect is a laboratory failure, before any outcome. Incomplete: see the residual risks of `lab`. |
+| Another process's connection judged as the client's | The relay accepts once and keeps its listener open until the client has finished, so a queued client is never reset and ends as a laboratory failure; a client that reports a failed TCP connect is one too, before any outcome. |
 | Laboratory files created in the working directory | A relative temporary directory is refused. |
 | Hanging or unbounded experiment | Run count, overall, attempt, step and socket deadlines; output and forwarded-byte limits; sequential attempts; servers killed and reaped and threads joined. |
 | Laboratory results read as network or production conclusions | Every report ends with measurement notes; [LAB.md](LAB.md) separates stream chunking, artificial delay and stream limits from real network behavior. |
@@ -179,11 +179,10 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 
 - **Provider substitution** and **system configuration**: as for `radar`.
 - **Local interference**: another local process can connect to a loopback
-  port during an attempt and disturb it. It cannot produce a verified result,
-  and a client refused by the relay is a laboratory failure (exit 1). A client
-  that connects just before the relay closes its listener is queued and then
-  reset instead; such an attempt can still be reported as an injected
-  termination or a failed handshake that the client had no part in.
+  port during an attempt. One that wins the relay's single accept sees only an
+  opaque relay to the laboratory server; the real client stays queued and the
+  command ends as a laboratory failure (exit 1) after up to the client
+  deadline. It can deny an experiment, but cannot produce a verified result.
 - **Abrupt termination**: a signal or power loss can leave the temporary
   directory with its one-day laboratory key.
 - **Descendant processes**: only the provider process itself is killed.
