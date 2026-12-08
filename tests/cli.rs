@@ -9,9 +9,11 @@ Post-quantum security engineering toolkit (experimental, pre-alpha)
 
 Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
+       horizon-pq scan <DIRECTORY>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
+  scan       Find textual algorithm references in local source files
 
 Options:
   --help     Print help and exit
@@ -21,6 +23,7 @@ Options:
 const USAGE: &str = "\
 Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
+       horizon-pq scan <DIRECTORY>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
