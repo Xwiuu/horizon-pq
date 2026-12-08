@@ -12,18 +12,19 @@ discovery, harvest-now-decrypt-later (HNDL) risk analysis, compatibility
 testing, post-quantum key management, hybrid cryptography, cryptographic
 agility, migration verification and isolated quantum research.
 
-Only a first, limited textual discovery exists today (see below); the other
-capabilities do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
+Only a first, limited textual discovery and a first, algorithm-level HNDL
+planning indicator exist today (see below); the other capabilities do not
+exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
 planned missions; a roadmap entry is not a commitment or an implementation.
 
 ## Current implementation status
 
-Version `0.1.0` contains the engineering foundation, a cryptographic registry
-and a textual discovery scanner:
+Version `0.1.0` contains the engineering foundation, a cryptographic registry,
+a textual discovery scanner and an informational HNDL assessment:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry` and `scan` commands.
+  `registry`, `scan` and `risk` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -32,13 +33,18 @@ and a textual discovery scanner:
   search for the 16 registry identifiers in allowlisted local source files.
   A finding is textual evidence only, not proof that an algorithm is used,
   and the scan is not comprehensive. See [docs/DISCOVERY.md](docs/DISCOVERY.md).
-- Unit tests for the registry data and the discovery engine, and integration
-  tests that run the compiled binary.
+- `horizon-pq risk assess|scan`: offline, deterministic, explainable
+  harvest-now-decrypt-later (HNDL) migration-planning indicators for a
+  scenario the operator declares. Not a prediction, risk score,
+  exploitability finding or compliance judgment. See
+  [docs/RISK.md](docs/RISK.md).
+- Unit tests for the registry data, the discovery engine and the risk rules,
+  and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- No network access and no file writes. Starting with HPQ-S02, `scan` reads
-  local files and directories (read-only) below the directory it is given;
-  all other commands read no files.
+- No network access and no file writes. `scan` and `risk scan` read local
+  files and directories (read-only) below the directory they are given; all
+  other commands read no files.
 
 ## Supported platform
 
@@ -70,6 +76,13 @@ cargo test --locked
 ./target/release/horizon-pq registry --help
 ./target/release/horizon-pq scan path/to/source
 ./target/release/horizon-pq scan --help
+./target/release/horizon-pq risk assess RSA --confidentiality-years 15 \
+    --migration-years 3 --horizon-years 12 --exposure possible \
+    --usage confidentiality
+./target/release/horizon-pq risk scan path/to/source --confidentiality-years 15 \
+    --migration-years 3 --horizon-years 12 --exposure possible \
+    --usage confidentiality
+./target/release/horizon-pq risk --help
 ```
 
 | Invocation | Output | Exit code |
@@ -82,11 +95,19 @@ cargo test --locked
 | `horizon-pq registry --help` | registry help on stdout | 0 |
 | `horizon-pq scan <DIRECTORY>` | discovery report on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq scan --help` | scan help on stdout | 0 |
+| `horizon-pq risk assess <ALGORITHM> <SCENARIO>` | assessment on stdout | 0, whatever the outcome |
+| `horizon-pq risk scan <DIRECTORY> <SCENARIO>` | directory assessment on stdout | 0 (complete) or 1 (incomplete) |
+| `horizon-pq risk --help` | risk help and scenario options on stdout | 0 |
 | unknown algorithm identifier | error on stderr | 2 |
-| `scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
-| `scan` directory cannot be accessed or read | error on stderr | 1 |
+| `scan` or `risk scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
+| `scan` or `risk scan` directory cannot be accessed or read | error on stderr | 1 |
+| missing, duplicate or invalid `risk` scenario option | error and usage on stderr | 2 |
 | any other, missing or additional argument | error and usage on stderr | 2 |
 | stdout cannot be written | nothing | 1 |
+
+All five `<SCENARIO>` options (`--confidentiality-years`, `--migration-years`,
+`--horizon-years`, `--exposure`, `--usage`) are required and have no
+defaults.
 
 An incomplete scan (an unreadable entry or a resource limit) still prints
 its report and also writes `error: scan incomplete` to stderr. Findings never
@@ -109,6 +130,14 @@ extensions. A quantum class describes the algorithm, not the scanned
 application. See [docs/DISCOVERY.md](docs/DISCOVERY.md) for the exact rules,
 limits and false positives and negatives.
 
+`risk` applies fixed, ordered rules to registry metadata and the declared
+scenario (confidentiality lifetime X, migration duration Y, hypothetical
+quantum-threat horizon Z, capture exposure, usage). The horizon is an
+assumption supplied by the operator, never a forecast by the tool, and no
+outcome means that anything is secure. `risk scan` applies one shared
+scenario to every textual finding. See [docs/RISK.md](docs/RISK.md) for the
+rules, outcomes, sources and limitations.
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
@@ -116,6 +145,8 @@ limits and false positives and negatives.
   limitations.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
   and sources.
+- [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and
+  limitations.
 - [docs/ROADMAP.md](docs/ROADMAP.md): planned missions.
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): threat model.
 - [SECURITY.md](SECURITY.md): security status and vulnerability reporting.

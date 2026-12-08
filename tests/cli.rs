@@ -10,10 +10,12 @@ Post-quantum security engineering toolkit (experimental, pre-alpha)
 Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
+       horizon-pq risk <COMMAND>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
   scan       Find textual algorithm references in local source files
+  risk       Assess HNDL migration-planning indicators for a scenario
 
 Options:
   --help     Print help and exit
@@ -24,6 +26,7 @@ const USAGE: &str = "\
 Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
+       horizon-pq risk <COMMAND>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
@@ -120,10 +123,10 @@ fn empty_and_double_dash_rejected_exit_2() {
 #[test]
 fn non_utf8_argument_rejected_without_panic() {
     let invalid = OsStr::from_bytes(b"\xff");
-    assert_usage_error(&run(&[invalid]), "error: unrecognized argument '\u{FFFD}'");
+    assert_usage_error(&run(&[invalid]), "error: unrecognized argument '\\xff'");
     assert_usage_error(
         &run(&[OsStr::new("--help"), invalid]),
-        "error: unexpected argument '\u{FFFD}'",
+        "error: unexpected argument '\\xff'",
     );
 }
 
@@ -312,16 +315,14 @@ fn registry_show_is_ascii_case_insensitive() {
 
 #[test]
 fn registry_show_unknown_identifier_exit_2() {
-    for id in [
-        "ML-KEM",
-        "mlkem768",
-        "ML-KEM-768 ",
-        "SHA-1",
-        "",
-        "\u{FF2D}L-KEM-768",
-    ] {
+    for id in ["ML-KEM", "mlkem768", "ML-KEM-768 ", "SHA-1", ""] {
         assert_error(&run(&["registry", "show", id]), &unknown_algorithm(id));
     }
+    // Non-ASCII is escaped since HPQ-S03 (was echoed verbatim).
+    assert_error(
+        &run(&["registry", "show", "\u{FF2D}L-KEM-768"]),
+        &unknown_algorithm("\\u{ff2d}L-KEM-768"),
+    );
 }
 
 #[test]
@@ -366,11 +367,11 @@ fn registry_non_utf8_arguments_rejected_without_panic() {
     let registry = OsStr::new("registry");
     assert_registry_usage_error(
         &run(&[registry, invalid]),
-        "error: unrecognized registry command '\u{FFFD}'",
+        "error: unrecognized registry command '\\xff'",
     );
     assert_error(
         &run(&[registry, OsStr::new("show"), invalid]),
-        &unknown_algorithm("\u{FFFD}"),
+        &unknown_algorithm("\\xff"),
     );
     assert_error(
         &run(&[
@@ -378,11 +379,11 @@ fn registry_non_utf8_arguments_rejected_without_panic() {
             OsStr::new("show"),
             OsStr::from_bytes(b"ML-KEM-768\xff"),
         ]),
-        &unknown_algorithm("ML-KEM-768\u{FFFD}"),
+        &unknown_algorithm("ML-KEM-768\\xff"),
     );
     assert_registry_usage_error(
         &run(&[registry, OsStr::new("list"), invalid]),
-        "error: unexpected argument '\u{FFFD}'",
+        "error: unexpected argument '\\xff'",
     );
 }
 
@@ -407,4 +408,65 @@ fn registry_stdout_write_failure_exits_1_without_panic() {
         assert_eq!(output.status.code(), Some(1), "args {args:?}");
         assert!(!stderr.contains("panicked"), "args {args:?}: {stderr}");
     }
+}
+
+/// Hostile argument bytes and their escaped rendering (HPQ-S03 §7).
+const HOSTILE: [(&[u8], &str); 6] = [
+    (b"a\x1b[2Jb", "a\\u{1b}[2Jb"),
+    (b"a\rb", "a\\u{d}b"),
+    ("a\u{202E}b".as_bytes(), "a\\u{202e}b"),
+    (b"a\\b", "a\\\\b"),
+    (b"a\xffb", "a\\xffb"),
+    (b"\xc3", "\\xc3"),
+];
+
+#[test]
+fn root_diagnostics_escape_hostile_arguments() {
+    for (raw, shown) in HOSTILE {
+        let arg = OsStr::from_bytes(raw);
+        assert_usage_error(
+            &run(&[arg]),
+            &format!("error: unrecognized argument '{shown}'"),
+        );
+        assert_usage_error(
+            &run(&[OsStr::new("--version"), arg]),
+            &format!("error: unexpected argument '{shown}'"),
+        );
+    }
+}
+
+#[test]
+fn registry_diagnostics_escape_hostile_arguments() {
+    let registry = OsStr::new("registry");
+    for (raw, shown) in HOSTILE {
+        let arg = OsStr::from_bytes(raw);
+        assert_registry_usage_error(
+            &run(&[registry, arg]),
+            &format!("error: unrecognized registry command '{shown}'"),
+        );
+        assert_registry_usage_error(
+            &run(&[registry, OsStr::new("list"), arg]),
+            &format!("error: unexpected argument '{shown}'"),
+        );
+        assert_registry_usage_error(
+            &run(&[registry, OsStr::new("show"), OsStr::new("RSA"), arg]),
+            &format!("error: unexpected argument '{shown}'"),
+        );
+        assert_error(
+            &run(&[registry, OsStr::new("show"), arg]),
+            &unknown_algorithm(shown),
+        );
+    }
+}
+
+#[test]
+fn printable_ascii_diagnostics_are_unchanged() {
+    assert_usage_error(
+        &run(&["a b~!'\""]),
+        "error: unrecognized argument 'a b~!'\"'",
+    );
+    assert_error(
+        &run(&["registry", "show", "ML KEM"]),
+        &unknown_algorithm("ML KEM"),
+    );
 }
