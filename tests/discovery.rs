@@ -37,6 +37,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
        horizon-pq radar <COMMAND>
+       horizon-pq lab <COMMAND>
 ";
 
 const LIMITATIONS: &str = "

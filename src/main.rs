@@ -1,4 +1,5 @@
 mod discovery;
+mod lab;
 mod radar;
 mod registry;
 mod risk;
@@ -47,6 +48,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " radar <COMMAND>\n",
+            "       ",
+            name!(),
+            " lab <COMMAND>\n",
         )
     };
 }
@@ -60,6 +64,19 @@ macro_rules! radar_usage {
             "       ",
             name!(),
             " radar --help\n",
+        )
+    };
+}
+
+macro_rules! lab_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " lab compare --scenario <SCENARIO> --runs <COUNT>\n",
+            "       ",
+            name!(),
+            " lab --help\n",
         )
     };
 }
@@ -122,6 +139,7 @@ const HELP: &str = concat!(
     "  scan       Find textual algorithm references in local source files\n",
     "  risk       Assess HNDL migration-planning indicators for a scenario\n",
     "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
+    "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -225,6 +243,29 @@ const RADAR_HELP: &str = concat!(
     "     write failure\n",
     "  2  Usage error\n",
 );
+const LAB_USAGE: &str = lab_usage!();
+const LAB_HELP: &str = concat!(
+    "Compare TLS 1.3 handshakes using x25519 and X25519MLKEM768 in a local laboratory:\n",
+    "an OpenSSL server and client on IPv4 loopback (127.0.0.1) with a relay between\n",
+    "them that applies one fixed scenario. Experimental: results describe this host\n",
+    "only, not network performance or production compatibility.\n",
+    "\n",
+    lab_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  --scenario <SCENARIO>  baseline     forward bytes unchanged\n",
+    "                         latency      wait 50 ms before forwarding each relay read\n",
+    "                         chunking     forward in writes of at most 32 bytes\n",
+    "                         byte-budget  stop after 1024 bytes client to server\n",
+    "                         disconnect   disconnect at the first server data\n",
+    "  --runs <COUNT>         Attempts per group, an integer from 1 to 20\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Experiment completed; every attempt verified or ended by the injected condition\n",
+    "  1  Provider missing or unsupported, laboratory failure, deadline exceeded,\n",
+    "     unexpected attempt outcome, or output write failure\n",
+    "  2  Usage error\n",
+);
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -239,6 +280,9 @@ fn main() -> ExitCode {
         }
         if first == "radar" {
             return finish(radar(rest));
+        }
+        if first == "lab" {
+            return finish(lab(rest));
         }
     }
     match run(&args) {
@@ -961,6 +1005,14 @@ fn radar(args: &[OsString]) -> Outcome {
     match radar::probe(&host, port, ca_file) {
         Ok(report) => Outcome::success(report),
         Err(message) => Outcome::error(1, format!("error: {message}\n")),
+    }
+}
+
+fn lab(args: &[OsString]) -> Outcome {
+    match lab::parse(args) {
+        Ok(lab::Command::Help) => Outcome::success(LAB_HELP.to_owned()),
+        Ok(lab::Command::Compare(..)) => todo!(),
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{LAB_USAGE}")),
     }
 }
 
