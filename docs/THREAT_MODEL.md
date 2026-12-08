@@ -1,17 +1,19 @@
 # Threat Model
 
 This is the threat model for HORIZON-PQ `0.1.0`. It covers the engineering
-foundation, the cryptographic registry and the textual discovery scanner
-(HPQ-S02), and will be revised when an approved mission changes what the
-software does.
+foundation, the cryptographic registry, the textual discovery scanner
+(HPQ-S02) and the HNDL assessment (HPQ-S03), and will be revised when an
+approved mission changes what the software does.
 
 ## Scope
 
 Version `0.1.0` is a command-line program that prints help or version text,
 informational metadata from a built-in, read-only cryptographic algorithm
-registry (see [REGISTRY.md](REGISTRY.md)), and a discovery report produced
-by `scan` (see [DISCOVERY.md](DISCOVERY.md)). Since HPQ-S02 the scope
-includes **reading untrusted local files and paths**: `scan` lists
+registry (see [REGISTRY.md](REGISTRY.md)), a discovery report produced by
+`scan` (see [DISCOVERY.md](DISCOVERY.md)) and HNDL planning indicators
+produced by `risk` for an operator-declared scenario (see
+[RISK.md](RISK.md)). Since HPQ-S02 the scope includes **reading untrusted
+local files and paths**: `scan`, and since HPQ-S03 `risk scan`, lists
 directories and reads allowlisted files, read-only, below a directory the
 user names. The program performs no cryptographic operations, no network
 communication, no subprocesses and no file writes.
@@ -69,12 +71,14 @@ communication, no subprocesses and no file writes.
 | Secrets or machine-specific data committed to the repository | Review of tracked files before release; local tooling is excluded from version control. |
 | Users rely on the project for protection it does not provide | Documentation states the experimental status and that no cryptographic protection is provided; no FIPS validation or certification is claimed. |
 | Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
-| Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. |
+| Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. Before HPQ-S03, root and `registry` diagnostics echoed arguments with only invalid UTF-8 replaced, so control characters in an argument reached stderr; they now use the same escaping as `scan` and `risk`, with regression tests. |
 | Symbolic link escape out of the scanned tree, or link loops | Symbolic links are never followed: a symbolic link given as the directory is rejected (checked with `lstat`, trailing slashes ignored), and links inside the tree are skipped without being opened. |
 | Resource exhaustion through huge, deep or wide trees, large files or many matches | Limits on directory depth (64), directory entries (100000), eligible files (10000), file size (1 MiB, enforced on the actual read), total bytes read (64 MiB) and findings (10000); reaching a limit stops the scan and is reported as incomplete. |
 | Blocking or side effects from special files (FIFOs, devices, sockets) | Entries that are not regular files or directories are skipped and never opened; an opened file that is not a regular file is not read. |
 | Secret leakage through scanner output | The report never contains file content, snippets or matched lines; only identifier, quantum class, evidence kind, relative path and line number. No root path is printed and nothing is stored or sent. |
 | Misinterpretation of findings as proof of use, vulnerability or safety | Every report ends with a limitations notice; findings are labelled `textual-match`; [DISCOVERY.md](DISCOVERY.md) documents false positives and negatives. |
+| Misinterpretation of a `risk` outcome as a verdict of safety, a risk score, an exploitability finding or a compliance judgment | Fixed rationale per rule and a fixed limitations notice in every report; no outcome says "secure"; unknown usage, exposure or class yields `INSUFFICIENT_CONTEXT`, never a low-risk outcome; no scores or probabilities; `risk scan` warns that one shared scenario was applied to textual matches; [RISK.md](RISK.md) defines every outcome. |
+| Misuse of the horizon Z as a forecast of when a cryptographically relevant quantum computer will exist | Z is required from the operator, has no default and is never predicted or suggested; reports label it "hypothetical, not a prediction"; [RISK.md](RISK.md) states that it is an assumption. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -116,6 +120,9 @@ For version `0.1.0`, HORIZON-PQ does not aim to:
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
   source files; it is not comprehensive and is not a semantic analysis.
+  `risk` only evaluates algorithm-level metadata against a scenario the
+  operator declares; it does not analyze protocols, implementations, key
+  management or data flows.
 - Defend against an attacker who controls the host, the operating system or
   the build toolchain.
 - Resist side-channel or physical attacks.
