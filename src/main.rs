@@ -1,17 +1,20 @@
 mod discovery;
 mod registry;
+mod risk;
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
+use std::ops::RangeInclusive;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use discovery::{LimitKind, Limits, Reason, Report};
 use registry::{Algorithm, QuantumClass};
+use risk::{Exposure, Scenario, Usage};
 
 macro_rules! name {
     () => {
@@ -37,6 +40,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " scan <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " risk <COMMAND>\n",
         )
     };
 }
@@ -50,6 +56,22 @@ macro_rules! scan_usage {
             "       ",
             name!(),
             " scan --help\n",
+        )
+    };
+}
+
+macro_rules! risk_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " risk assess <ALGORITHM> <SCENARIO>\n",
+            "       ",
+            name!(),
+            " risk scan <DIRECTORY> <SCENARIO>\n",
+            "       ",
+            name!(),
+            " risk --help\n",
         )
     };
 }
@@ -81,6 +103,7 @@ const HELP: &str = concat!(
     "Commands:\n",
     "  registry   Query the built-in cryptographic algorithm registry\n",
     "  scan       Find textual algorithm references in local source files\n",
+    "  risk       Assess HNDL migration-planning indicators for a scenario\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -118,15 +141,63 @@ Limitations:
   APIs, other file types and excluded entries are not inspected.
   Details: docs/DISCOVERY.md
 ";
+const RISK_USAGE: &str = risk_usage!();
+const RISK_HELP: &str = concat!(
+    "Assess harvest-now-decrypt-later (HNDL) migration-planning indicators for an\n",
+    "operator-declared scenario. Offline and informational: not a prediction,\n",
+    "risk score, exploitability finding or compliance judgment.\n",
+    "\n",
+    risk_usage!(),
+    "\n",
+    "SCENARIO (all required, each exactly once, whole years):\n",
+    "  --confidentiality-years <0-100>  Remaining confidentiality lifetime (X)\n",
+    "  --migration-years <0-100>        Estimated migration duration (Y)\n",
+    "  --horizon-years <1-100>          Hypothetical quantum-threat horizon (Z)\n",
+    "  --exposure <possible|not-identified|unknown>\n",
+    "  --usage <confidentiality|signature|unknown>\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Assessment complete, whatever the outcome\n",
+    "  1  Directory scan incomplete, directory unreadable, or output write failure\n",
+    "  2  Usage error, invalid or missing option, unknown algorithm, invalid DIRECTORY\n",
+);
+/// Scenario options (X, Y, Z, exposure, usage), in the order missing ones
+/// are reported.
+const SCENARIO_OPTIONS: [&str; 5] = [
+    "--confidentiality-years",
+    "--migration-years",
+    "--horizon-years",
+    "--exposure",
+    "--usage",
+];
+const RISK_WARNINGS: &str = "\
+Warnings:
+  One shared hypothetical scenario was applied to every finding; it is not
+  verified per-file or per-data-flow context. Findings are textual matches
+  only, not confirmed cryptographic use: each outcome holds only if the
+  match reflects real use under the declared scenario.
+";
+const RISK_LIMITATIONS: &str = "\
+Limitations:
+  A planning indicator under the supplied assumptions, not a prediction of
+  when a cryptographically relevant quantum computer will exist, a risk
+  score, an exploitability finding or a compliance judgment. Algorithm
+  properties only: protocols, implementations, key management and data
+  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  Details: docs/RISK.md
+";
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
-    if let Some((first, rest)) = args.split_first()
-        && first == "scan"
-    {
-        return scan_command(rest);
+    if let Some((first, rest)) = args.split_first() {
+        if first == "scan" {
+            return finish(scan(rest));
+        }
+        if first == "risk" {
+            return finish(risk(rest));
+        }
     }
     match run(&args) {
         Ok(text) => match write_stdout(&text) {
@@ -182,11 +253,7 @@ fn registry_command(args: &[OsString]) -> Result<String, String> {
             // A non-UTF-8 identifier never matches.
             match id.to_str().and_then(registry::find) {
                 Some(algorithm) => Ok(render_show(algorithm)),
-                None => Err(format!(
-                    "error: unknown algorithm '{}'\nRun '{} registry list' to see supported identifiers.\n",
-                    id.to_string_lossy(),
-                    name!(),
-                )),
+                None => Err(unknown_algorithm(id)),
             }
         }
         _ => Err(usage_error(
@@ -205,7 +272,15 @@ fn reject_extra(rest: &[OsString]) -> Result<(), String> {
 }
 
 fn usage_error(what: &str, arg: &OsString, usage: &str) -> String {
-    format!("error: {what} '{}'\n{usage}", arg.to_string_lossy())
+    format!("error: {what} '{}'\n{usage}", escape(arg.as_bytes()))
+}
+
+fn unknown_algorithm(id: &OsStr) -> String {
+    format!(
+        "error: unknown algorithm '{}'\nRun '{} registry list' to see supported identifiers.\n",
+        escape(id.as_bytes()),
+        name!(),
+    )
 }
 
 fn purposes(algorithm: &Algorithm) -> String {
@@ -259,7 +334,8 @@ fn write_stdout(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-/// Result of the `scan` command: stdout text, stderr text and exit status.
+/// Result of the `scan` and `risk` commands: stdout text, stderr text and
+/// exit status.
 struct Outcome {
     stdout: String,
     stderr: String,
@@ -278,10 +354,35 @@ impl Outcome {
     fn usage_error(first_line: String) -> Self {
         Self::error(2, format!("{first_line}\n{SCAN_USAGE}"))
     }
+
+    fn risk_usage_error(first_line: String) -> Self {
+        Self::error(2, format!("{first_line}\n{RISK_USAGE}"))
+    }
+
+    fn success(stdout: String) -> Self {
+        Self {
+            stdout,
+            stderr: String::new(),
+            code: 0,
+        }
+    }
+
+    /// Exit status 0 for a complete directory scan, otherwise 1 with
+    /// `error: scan incomplete` on stderr.
+    fn scanned(report: &Report, stdout: String) -> Self {
+        if report.is_complete() {
+            Self::success(stdout)
+        } else {
+            Self {
+                stdout,
+                stderr: "error: scan incomplete\n".to_owned(),
+                code: 1,
+            }
+        }
+    }
 }
 
-fn scan_command(args: &[OsString]) -> ExitCode {
-    let outcome = scan(args);
+fn finish(outcome: Outcome) -> ExitCode {
     let mut code = outcome.code;
     if !outcome.stdout.is_empty() && write_stdout(&outcome.stdout).is_err() {
         code = 1;
@@ -307,11 +408,7 @@ fn scan(args: &[OsString]) -> Outcome {
     if first.as_bytes() == b"--help" {
         return match rest.first() {
             Some(extra) => unexpected(extra),
-            None => Outcome {
-                stdout: SCAN_HELP.to_owned(),
-                stderr: String::new(),
-                code: 0,
-            },
+            None => Outcome::success(SCAN_HELP.to_owned()),
         };
     }
     if first.as_bytes().starts_with(b"-") {
@@ -323,15 +420,24 @@ fn scan(args: &[OsString]) -> Outcome {
     if let Some(extra) = rest.first() {
         return unexpected(extra);
     }
+    match scan_root(first) {
+        Ok(report) => Outcome::scanned(&report, render_report(&report)),
+        Err(outcome) => outcome,
+    }
+}
 
-    let shown = escape(first.as_bytes());
+/// Validates the DIRECTORY argument (without following a symbolic link)
+/// and scans it; `Err` holds the complete error outcome.
+fn scan_root(arg: &OsStr) -> Result<Report, Outcome> {
+    let shown = escape(arg.as_bytes());
     // Dropping trailing slashes makes `link/` refer to the link itself.
-    let root: PathBuf = Path::new(first).components().collect();
+    let root: PathBuf = Path::new(arg).components().collect();
+    let fail = |code, message: String| Err(Outcome::error(code, message));
     match fs::symlink_metadata(&root) {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Outcome::error(2, format!("error: directory not found '{shown}'\n"))
+            fail(2, format!("error: directory not found '{shown}'\n"))
         }
-        Err(error) => Outcome::error(
+        Err(error) => fail(
             1,
             format!(
                 "error: cannot access '{shown}': {}\n",
@@ -339,32 +445,20 @@ fn scan(args: &[OsString]) -> Outcome {
             ),
         ),
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            Outcome::error(2, format!("error: symbolic link not followed '{shown}'\n"))
+            fail(2, format!("error: symbolic link not followed '{shown}'\n"))
         }
         Ok(metadata) if !metadata.is_dir() => {
-            Outcome::error(2, format!("error: not a directory '{shown}'\n"))
+            fail(2, format!("error: not a directory '{shown}'\n"))
         }
-        Ok(_) => match discovery::scan(&root, &Limits::DEFAULT) {
-            Err(reason) => Outcome::error(
+        Ok(_) => discovery::scan(&root, &Limits::DEFAULT).or_else(|reason| {
+            fail(
                 1,
                 format!(
                     "error: cannot read directory '{shown}': {}\n",
                     reason_label(reason)
                 ),
-            ),
-            Ok(report) => {
-                let complete = report.is_complete();
-                Outcome {
-                    stdout: render_report(&report),
-                    stderr: if complete {
-                        String::new()
-                    } else {
-                        "error: scan incomplete\n".to_owned()
-                    },
-                    code: if complete { 0 } else { 1 },
-                }
-            }
-        },
+            )
+        }),
     }
 }
 
@@ -420,15 +514,8 @@ fn display_path(path: &Path) -> String {
     components.join("/")
 }
 
-fn render_report(report: &Report) -> String {
-    let mut out =
-        String::from("HORIZON-PQ discovery report\nMode: offline read-only static text scan\n");
-    let status = if report.is_complete() {
-        "COMPLETE"
-    } else {
-        "INCOMPLETE"
-    };
-    let _ = writeln!(out, "Status: {status}");
+/// The `Limit reached`, count and skip lines shared by both directory reports.
+fn write_summary(out: &mut String, report: &Report) {
     if let Some((kind, value)) = report.limit {
         let _ = writeln!(out, "Limit reached: {} ({value})", limit_label(kind));
     }
@@ -452,6 +539,33 @@ fn render_report(report: &Report) -> String {
     );
     let _ = writeln!(out, "Errors: {}", report.errors.len());
     let _ = writeln!(out, "Findings: {}", report.findings.len());
+}
+
+/// The `Errors` section shared by both directory reports, if any errors.
+fn write_errors(out: &mut String, report: &Report) {
+    if !report.errors.is_empty() {
+        out.push_str("\nErrors:\n");
+        for error in &report.errors {
+            let _ = writeln!(
+                out,
+                "  {}: {}",
+                display_path(&error.path),
+                reason_label(error.reason)
+            );
+        }
+    }
+}
+
+fn render_report(report: &Report) -> String {
+    let mut out =
+        String::from("HORIZON-PQ discovery report\nMode: offline read-only static text scan\n");
+    let status = if report.is_complete() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let _ = writeln!(out, "Status: {status}");
+    write_summary(&mut out, report);
 
     out.push_str("\nFindings by quantum class:\n");
     let mut classes: Vec<QuantumClass> = Vec::new();
@@ -492,19 +606,302 @@ fn render_report(report: &Report) -> String {
         }
     }
 
-    if !report.errors.is_empty() {
-        out.push_str("\nErrors:\n");
-        for error in &report.errors {
-            let _ = writeln!(
-                out,
-                "  {}: {}",
-                display_path(&error.path),
-                reason_label(error.reason)
-            );
-        }
-    }
+    write_errors(&mut out, report);
 
     out.push('\n');
     out.push_str(LIMITATIONS);
+    out
+}
+
+fn risk(args: &[OsString]) -> Outcome {
+    let Some((command, rest)) = args.split_first() else {
+        return Outcome::risk_usage_error("error: missing risk command".to_owned());
+    };
+    let scan = match command.as_bytes() {
+        b"--help" => {
+            return match rest.first() {
+                Some(extra) => Outcome::risk_usage_error(format!(
+                    "error: unexpected argument '{}'",
+                    escape(extra.as_bytes())
+                )),
+                None => Outcome::success(RISK_HELP.to_owned()),
+            };
+        }
+        b"assess" => false,
+        b"scan" => true,
+        _ => {
+            return Outcome::risk_usage_error(format!(
+                "error: unrecognized risk command '{}'",
+                escape(command.as_bytes())
+            ));
+        }
+    };
+    let Some((target, options)) = rest.split_first() else {
+        return Outcome::risk_usage_error(
+            if scan {
+                "error: missing directory argument"
+            } else {
+                "error: missing algorithm identifier"
+            }
+            .to_owned(),
+        );
+    };
+    if target.as_bytes().starts_with(b"-") {
+        return Outcome::risk_usage_error(format!(
+            "error: unrecognized option '{}'",
+            escape(target.as_bytes())
+        ));
+    }
+    let scenario = match parse_scenario(options) {
+        Ok(scenario) => scenario,
+        Err(first_line) => return Outcome::risk_usage_error(first_line),
+    };
+    if scan {
+        match scan_root(target) {
+            Ok(report) => Outcome::scanned(&report, render_risk_report(&report, &scenario)),
+            Err(outcome) => outcome,
+        }
+    } else {
+        // A non-UTF-8 identifier never matches.
+        match target.to_str().and_then(registry::find) {
+            Some(algorithm) => Outcome::success(render_assessment(algorithm, &scenario)),
+            None => Outcome::error(2, unknown_algorithm(target)),
+        }
+    }
+}
+
+/// Parses the SCENARIO options; `Err` holds the first line of the usage error.
+fn parse_scenario(options: &[OsString]) -> Result<Scenario, String> {
+    let mut years: [Option<u32>; 3] = [None; 3];
+    let mut exposure: Option<Exposure> = None;
+    let mut usage: Option<Usage> = None;
+    let mut tokens = options.iter();
+    while let Some(token) = tokens.next() {
+        let Some(index) = SCENARIO_OPTIONS
+            .iter()
+            .position(|name| name.as_bytes() == token.as_bytes())
+        else {
+            let what = if token.as_bytes().starts_with(b"-") {
+                "unrecognized option"
+            } else {
+                "unexpected argument"
+            };
+            return Err(format!("error: {what} '{}'", escape(token.as_bytes())));
+        };
+        let name = SCENARIO_OPTIONS[index];
+        let seen = match index {
+            0..=2 => years[index].is_some(),
+            3 => exposure.is_some(),
+            _ => usage.is_some(),
+        };
+        if seen {
+            return Err(format!("error: duplicate option '{name}'"));
+        }
+        let Some(value) = tokens.next() else {
+            return Err(format!("error: missing value for '{name}'"));
+        };
+        let value = value.as_bytes();
+        let invalid = |expected: &str| {
+            format!(
+                "error: invalid value '{}' for '{name}': expected {expected}",
+                escape(value)
+            )
+        };
+        match index {
+            0..=2 => {
+                let range = [
+                    risk::CONFIDENTIALITY_YEARS,
+                    risk::MIGRATION_YEARS,
+                    risk::HORIZON_YEARS,
+                ][index]
+                    .clone();
+                let parsed = parse_years(value, &range).ok_or_else(|| {
+                    invalid(&format!(
+                        "an integer from {} to {}",
+                        range.start(),
+                        range.end()
+                    ))
+                })?;
+                years[index] = Some(parsed);
+            }
+            3 => {
+                let parsed = Exposure::ALL
+                    .into_iter()
+                    .find(|e| e.label().as_bytes() == value)
+                    .ok_or_else(|| invalid("possible, not-identified or unknown"))?;
+                exposure = Some(parsed);
+            }
+            _ => {
+                let parsed = Usage::ALL
+                    .into_iter()
+                    .find(|u| u.label().as_bytes() == value)
+                    .ok_or_else(|| invalid("confidentiality, signature or unknown"))?;
+                usage = Some(parsed);
+            }
+        }
+    }
+    let missing = |index: usize| {
+        format!(
+            "error: missing required option '{}'",
+            SCENARIO_OPTIONS[index]
+        )
+    };
+    let [x, y, z] = years;
+    let x = x.ok_or_else(|| missing(0))?;
+    let y = y.ok_or_else(|| missing(1))?;
+    let z = z.ok_or_else(|| missing(2))?;
+    let exposure = exposure.ok_or_else(|| missing(3))?;
+    let usage = usage.ok_or_else(|| missing(4))?;
+    // Every value was range-checked above, so construction cannot fail.
+    Scenario::new(x, y, z, exposure, usage).ok_or_else(|| "error: invalid scenario".to_owned())
+}
+
+/// 1 to 3 ASCII digits whose value lies in `range`.
+fn parse_years(value: &[u8], range: &RangeInclusive<u32>) -> Option<u32> {
+    if value.is_empty() || value.len() > 3 || !value.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let years = value
+        .iter()
+        .fold(0_u32, |acc, digit| acc * 10 + u32::from(digit - b'0'));
+    range.contains(&years).then_some(years)
+}
+
+/// The five operator-declared lines of a scenario block.
+fn write_scenario(out: &mut String, scenario: &Scenario) {
+    let _ = writeln!(
+        out,
+        "  Confidentiality lifetime (X): {}",
+        scenario.confidentiality_years()
+    );
+    let _ = writeln!(
+        out,
+        "  Migration duration (Y): {}",
+        scenario.migration_years()
+    );
+    let _ = writeln!(
+        out,
+        "  Quantum-threat horizon (Z): {} (hypothetical, not a prediction)",
+        scenario.horizon_years()
+    );
+    let _ = writeln!(out, "  Exposure: {}", scenario.exposure().label());
+    let _ = writeln!(out, "  Usage: {}", scenario.usage().label());
+}
+
+/// The planning window and gap lines, each prefixed by `indent`.
+fn write_timeline(out: &mut String, indent: &str, scenario: Option<&Scenario>) {
+    match scenario {
+        Some(scenario) => {
+            let _ = writeln!(
+                out,
+                "{indent}Planning window (X + Y): {}",
+                scenario.planning_window()
+            );
+            let _ = writeln!(
+                out,
+                "{indent}Planning gap (X + Y - Z): {} ({})",
+                scenario.planning_gap(),
+                scenario.gap().label()
+            );
+        }
+        None => {
+            let _ = writeln!(out, "{indent}Planning window (X + Y): not applicable");
+            let _ = writeln!(out, "{indent}Planning gap (X + Y - Z): not applicable");
+        }
+    }
+}
+
+fn render_assessment(algorithm: &Algorithm, scenario: &Scenario) -> String {
+    let assessment = risk::assess(algorithm, scenario);
+    let relevant: Vec<&str> = risk::relevant_purposes(algorithm)
+        .into_iter()
+        .map(|purpose| purpose.label())
+        .collect();
+    let relevant = if relevant.is_empty() {
+        "none".to_owned()
+    } else {
+        relevant.join(", ")
+    };
+    let mut out = String::from(
+        "HORIZON-PQ HNDL risk assessment\n\
+         Mode: offline informational assessment of an operator-declared scenario\n\n",
+    );
+    let _ = writeln!(out, "Algorithm: {}", algorithm.id);
+    let _ = writeln!(out, "Quantum class: {}", algorithm.quantum.label());
+    let _ = writeln!(out, "Registry purposes: {}", purposes(algorithm));
+    let _ = writeln!(out, "Relevant purpose: {relevant}");
+    out.push_str("Evidence: operator-declared\n");
+    out.push_str("\nScenario (operator-declared assumptions, whole years):\n");
+    write_scenario(&mut out, scenario);
+    out.push('\n');
+    write_timeline(&mut out, "", assessment.timeline.then_some(scenario));
+    let _ = writeln!(out, "\nOutcome: {}", assessment.outcome.label());
+    let _ = writeln!(out, "Rule: {}", assessment.rule.label());
+    out.push_str("Rationale:\n");
+    for line in assessment.rationale.lines() {
+        let _ = writeln!(out, "  {line}");
+    }
+    out.push('\n');
+    out.push_str(RISK_LIMITATIONS);
+    out
+}
+
+fn render_risk_report(report: &Report, scenario: &Scenario) -> String {
+    let mut out = String::from(
+        "HORIZON-PQ HNDL risk assessment (directory)\n\
+         Mode: offline read-only static text scan with one operator-declared scenario\n",
+    );
+    let status = if report.is_complete() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let _ = writeln!(out, "Scan status: {status}");
+    write_summary(&mut out, report);
+
+    out.push_str(
+        "\nScenario (operator-declared assumptions, whole years, shared by all findings):\n",
+    );
+    write_scenario(&mut out, scenario);
+    write_timeline(&mut out, "  ", Some(scenario));
+
+    let assessments: Vec<risk::Assessment> = report
+        .findings
+        .iter()
+        .map(|finding| risk::assess(finding.algorithm, scenario))
+        .collect();
+    out.push_str("\nFindings by outcome:\n");
+    for outcome in risk::Outcome::ALL {
+        let count = assessments
+            .iter()
+            .filter(|assessment| assessment.outcome == outcome)
+            .count();
+        let _ = writeln!(out, "  {:<43}{count}", outcome.label());
+    }
+
+    out.push_str("\nFindings:\n");
+    if report.findings.is_empty() {
+        out.push_str("  (none)\n");
+    } else {
+        let [outcome, rule, algorithm, location] = ["OUTCOME", "RULE", "ALGORITHM", "LOCATION"];
+        let _ = writeln!(out, "  {outcome:<43}{rule:<6}{algorithm:<13}{location}");
+        for (finding, assessment) in report.findings.iter().zip(&assessments) {
+            let _ = writeln!(
+                out,
+                "  {:<43}{:<6}{:<13}{}:{}",
+                assessment.outcome.label(),
+                assessment.rule.label(),
+                finding.algorithm.id,
+                display_path(&finding.path),
+                finding.line,
+            );
+        }
+    }
+    write_errors(&mut out, report);
+
+    out.push('\n');
+    out.push_str(RISK_WARNINGS);
+    out.push('\n');
+    out.push_str(RISK_LIMITATIONS);
     out
 }

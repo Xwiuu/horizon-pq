@@ -11,24 +11,30 @@ Cargo.lock          committed: this is an application
 src/main.rs         CLI: argument handling, rendering, escaping, exit codes
 src/registry.rs     static registry data and lookup (with unit tests)
 src/discovery.rs    scan traversal and matching (with unit tests)
+src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
+tests/risk.rs       integration tests for risk (synthetic fixtures)
 ```
 
-The program is three source files: `main.rs` depends on `registry.rs` and
-`discovery.rs`, and `discovery.rs` depends on `registry.rs`.
+The program is four source files: `main.rs` depends on `registry.rs`,
+`discovery.rs` and `risk.rs`; `discovery.rs` and `risk.rs` each depend on
+`registry.rs` and not on each other.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
-`--help`, `--version`, the `registry` command (`list`, `show`, `--help`) and
-the `scan` command (`<DIRECTORY>`, `--help`). It renders registry entries and
-discovery reports as text, escapes every displayed path and echoed argument,
-writes results to stdout and errors to stderr, and reports results through
-its exit code (0 success, 1 incomplete scan, unreadable directory or stdout
-write failure, 2 usage error). For `scan`, it validates the directory
-argument with `lstat` (never following its final component) before calling
-the discovery engine. The name, version and description it
-prints come from Cargo package metadata, not from duplicated literals.
+`--help`, `--version`, the `registry` command (`list`, `show`, `--help`),
+the `scan` command (`<DIRECTORY>`, `--help`) and the `risk` command
+(`assess`, `scan`, `--help`, and the scenario options). It renders registry
+entries, discovery reports and assessments as text, escapes every displayed
+path and every echoed argument from its raw bytes (in the root, `registry`,
+`scan` and `risk` diagnostics alike), writes results to stdout and errors to
+stderr, and reports results through its exit code (0 success, 1 incomplete
+scan, unreadable directory or stdout write failure, 2 usage error). For
+`scan` and `risk scan`, one shared function validates the directory argument
+with `lstat` (never following its final component) before calling the
+discovery engine. The name, version and description it prints come from
+Cargo package metadata, not from duplicated literals.
 
 `src/registry.rs` contains only data and lookup: a static, compiled-in array
 of entries and functions to list them and find one by identifier. It performs
@@ -46,6 +52,12 @@ registry identifiers taken from `registry::all()` in their bytes. It returns
 data (counts, errors, findings, the limit reached) and performs no printing
 and no argument parsing.
 
+`src/risk.rs` implements the assessment model described in
+[RISK.md](RISK.md). It is pure: bounded scenario types, the planning
+arithmetic, the ordered rules R1 to R7 and their fixed rationale texts. It
+takes purposes and quantum classes only from the registry entry it is given
+and performs no I/O, printing or argument parsing.
+
 Data flow of `scan`:
 
 ```text
@@ -54,9 +66,21 @@ arguments -> main.rs (parse, lstat check) -> discovery::scan(root, limits)
           -> Report -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
+Data flow of `risk`:
+
+```text
+assess: arguments -> main.rs (parse scenario) -> registry::find(id)
+        -> risk::assess(algorithm, scenario) -> main.rs (render) -> stdout
+scan:   arguments -> main.rs (parse scenario, lstat check)
+        -> discovery::scan(root, limits) -> Report
+        -> risk::assess(finding.algorithm, scenario) for each finding
+        -> main.rs (render, escape) -> stdout / stderr / exit code
+```
+
 There are no libraries, configuration files, network clients, subprocesses,
-threads or persistent state. The program does not write files; `scan` only
-reads files and directories below the directory it is given.
+threads or persistent state. The program does not write files; `scan` and
+`risk scan` only read files and directories below the directory they are
+given.
 
 ## Future module boundaries (conceptual only)
 
@@ -65,14 +89,15 @@ separate concerns, for example:
 
 - **Analysis**: assessing risk from discovered usage, without performing
   cryptographic operations. (A first textual discovery exists in
-  `src/discovery.rs`; risk assessment does not.)
+  `src/discovery.rs` and a first algorithm-level HNDL planning indicator in
+  `src/risk.rs`; neither analyzes how code or systems use cryptography.)
 - **Cryptographic operations**: key management, signatures and hybrid
   schemes, delegated to reviewed providers.
 - **Research**: experimental simulation and entropy studies.
 
-Apart from the textual discovery above, these boundaries are conceptual. No
-code, module or crate exists for them,
-and none will be created until a mission approves it. The package will be
+Apart from the textual discovery and HNDL indicator above, these boundaries
+are conceptual. No code, module or crate exists for them, and none will be
+created until a mission approves it. The package will be
 split into modules or crates only when an approved requirement needs it.
 
 ## Experimental research vs. production security components
