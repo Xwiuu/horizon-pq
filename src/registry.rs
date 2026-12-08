@@ -1,4 +1,8 @@
 //! Built-in, read-only cryptographic algorithm registry (informational only).
+//!
+//! Data and lookup only: no I/O, no argument parsing. Every entry is
+//! compiled in; the registry is a snapshot of the sources documented in
+//! `docs/REGISTRY.md`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
@@ -12,7 +16,14 @@ pub enum Purpose {
 
 impl Purpose {
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Self::KeyEncapsulation => "key-encapsulation",
+            Self::KeyAgreement => "key-agreement",
+            Self::PublicKeyEncryption => "public-key-encryption",
+            Self::DigitalSignature => "digital-signature",
+            Self::SymmetricBlockEncryption => "symmetric-block-encryption",
+            Self::Hashing => "hashing",
+        }
     }
 }
 
@@ -21,16 +32,34 @@ pub enum QuantumClass {
     Vulnerable,
     SecurityMargin,
     PostQuantumDesign,
+    #[allow(
+        dead_code,
+        reason = "part of the classification model; no current entry is unassessed"
+    )]
     NotAssessed,
 }
 
 impl QuantumClass {
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Self::Vulnerable => "quantum-vulnerable",
+            Self::SecurityMargin => "quantum-margin",
+            Self::PostQuantumDesign => "post-quantum-design",
+            Self::NotAssessed => "not-assessed",
+        }
     }
 
     pub fn description(self) -> &'static str {
-        ""
+        match self {
+            Self::Vulnerable => {
+                "vulnerable to known quantum algorithms on a sufficiently capable fault-tolerant quantum computer"
+            }
+            Self::SecurityMargin => {
+                "not based on factoring or discrete logarithms; subject to quantum security-margin considerations"
+            }
+            Self::PostQuantumDesign => "designed for post-quantum resistance",
+            Self::NotAssessed => "unknown or not assessed",
+        }
     }
 }
 
@@ -43,7 +72,11 @@ pub enum Standardization {
 
 impl Standardization {
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Self::NistFips => "Published NIST FIPS",
+            Self::NistSp => "Published NIST Special Publication",
+            Self::IetfInformationalRfc => "IETF RFC (Informational)",
+        }
     }
 }
 
@@ -59,7 +92,14 @@ pub enum PqcCategory {
 
 impl PqcCategory {
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Self::Category1 => "1",
+            Self::Category2 => "2",
+            Self::Category3 => "3",
+            Self::Category5 => "5",
+            Self::ParameterDependent => "parameter-dependent",
+            Self::NotApplicable => "not-applicable",
+        }
     }
 }
 
@@ -80,12 +120,241 @@ pub struct Algorithm {
     pub notes: &'static str,
 }
 
+const FIPS_203: Reference = Reference {
+    id: "FIPS 203",
+    url: "https://csrc.nist.gov/pubs/fips/203/final",
+};
+const FIPS_204: Reference = Reference {
+    id: "FIPS 204",
+    url: "https://csrc.nist.gov/pubs/fips/204/final",
+};
+const FIPS_205: Reference = Reference {
+    id: "FIPS 205",
+    url: "https://csrc.nist.gov/pubs/fips/205/final",
+};
+const FIPS_197: Reference = Reference {
+    id: "FIPS 197",
+    url: "https://csrc.nist.gov/pubs/fips/197/final",
+};
+const FIPS_180_4: Reference = Reference {
+    id: "FIPS 180-4",
+    url: "https://csrc.nist.gov/pubs/fips/180-4/upd1/final",
+};
+const FIPS_186_5: Reference = Reference {
+    id: "FIPS 186-5",
+    url: "https://csrc.nist.gov/pubs/fips/186-5/final",
+};
+const SP_800_56A_R3: Reference = Reference {
+    id: "SP 800-56A Rev. 3",
+    url: "https://csrc.nist.gov/pubs/sp/800/56/a/r3/final",
+};
+const RFC_7748: Reference = Reference {
+    id: "RFC 7748",
+    url: "https://www.rfc-editor.org/rfc/rfc7748",
+};
+const RFC_8032: Reference = Reference {
+    id: "RFC 8032",
+    url: "https://www.rfc-editor.org/rfc/rfc8032",
+};
+const RFC_8017: Reference = Reference {
+    id: "RFC 8017",
+    url: "https://www.rfc-editor.org/rfc/rfc8017",
+};
+const PQC_CFP_2016: Reference = Reference {
+    id: "NIST PQC Call for Proposals (2016)",
+    url: "https://csrc.nist.gov/CSRC/media/Projects/Post-Quantum-Cryptography/documents/call-for-proposals-final-dec-2016.pdf",
+};
+
+const ML_KEM_FAMILY: &str = "Module lattice (Module Learning With Errors)";
+const ML_DSA_FAMILY: &str = "Module lattice (MLWE and SelfTargetMSIS)";
+
+static REGISTRY: [Algorithm; 16] = [
+    Algorithm {
+        id: "RSA",
+        name: "RSA",
+        family: "Integer factorization",
+        purposes: &[Purpose::PublicKeyEncryption, Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::Vulnerable,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_186_5, RFC_8017],
+        notes: "Family-level entry. Security depends on the modulus size and scheme; no universal security strength or parameter size is assigned. Signatures are specified in FIPS 186-5 and RSAES-OAEP encryption in RFC 8017.",
+    },
+    Algorithm {
+        id: "ECDSA",
+        name: "Elliptic Curve Digital Signature Algorithm",
+        family: "Elliptic-curve discrete logarithm",
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::Vulnerable,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_186_5],
+        notes: "Family-level entry. Security depends on the elliptic curve; no universal security strength is assigned.",
+    },
+    Algorithm {
+        id: "ECDH",
+        name: "Elliptic Curve Diffie-Hellman",
+        family: "Elliptic-curve discrete logarithm",
+        purposes: &[Purpose::KeyAgreement],
+        standardization: Standardization::NistSp,
+        quantum: QuantumClass::Vulnerable,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[SP_800_56A_R3],
+        notes: "Family-level entry. Corresponds to the ECC CDH primitive of SP 800-56A Rev. 3. Security depends on the elliptic curve; no universal security strength is assigned.",
+    },
+    Algorithm {
+        id: "X25519",
+        name: "X25519",
+        family: "Elliptic-curve Diffie-Hellman on Curve25519",
+        purposes: &[Purpose::KeyAgreement],
+        standardization: Standardization::IetfInformationalRfc,
+        quantum: QuantumClass::Vulnerable,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[RFC_7748],
+        notes: "Diffie-Hellman function on Curve25519, which RFC 7748 targets at the ~128-bit classical security level. Not included in SP 800-56A Rev. 3.",
+    },
+    Algorithm {
+        id: "Ed25519",
+        name: "Ed25519",
+        family: "Edwards-curve Digital Signature Algorithm (EdDSA) on edwards25519",
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::Vulnerable,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_186_5, RFC_8032],
+        notes: "EdDSA instance specified in RFC 8032 and approved in FIPS 186-5, which states it is intended to provide approximately 128 bits of classical security.",
+    },
+    Algorithm {
+        id: "AES-128",
+        name: "AES-128",
+        family: "Block cipher (Rijndael)",
+        purposes: &[Purpose::SymmetricBlockEncryption],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::SecurityMargin,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_197, PQC_CFP_2016],
+        notes: "128-bit key, 128-bit block. NIST PQC security category 1 is defined relative to key search on a block cipher with a 128-bit key, such as AES-128.",
+    },
+    Algorithm {
+        id: "AES-256",
+        name: "AES-256",
+        family: "Block cipher (Rijndael)",
+        purposes: &[Purpose::SymmetricBlockEncryption],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::SecurityMargin,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_197, PQC_CFP_2016],
+        notes: "256-bit key, 128-bit block. NIST PQC security category 5 is defined relative to key search on a block cipher with a 256-bit key, such as AES-256.",
+    },
+    Algorithm {
+        id: "SHA-256",
+        name: "SHA-256",
+        family: "SHA-2 hash function",
+        purposes: &[Purpose::Hashing],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::SecurityMargin,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_180_4, PQC_CFP_2016],
+        notes: "256-bit message digest. NIST PQC security category 2 is defined relative to collision search on a 256-bit hash function, such as SHA-256.",
+    },
+    Algorithm {
+        id: "SHA-512",
+        name: "SHA-512",
+        family: "SHA-2 hash function",
+        purposes: &[Purpose::Hashing],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::SecurityMargin,
+        pqc_category: PqcCategory::NotApplicable,
+        references: &[FIPS_180_4],
+        notes: "512-bit message digest.",
+    },
+    Algorithm {
+        id: "ML-KEM-512",
+        name: "Module-Lattice-Based Key-Encapsulation Mechanism, ML-KEM-512 parameter set",
+        family: ML_KEM_FAMILY,
+        purposes: &[Purpose::KeyEncapsulation],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category1,
+        references: &[FIPS_203],
+        notes: "Key-encapsulation mechanism, not a general-purpose encryption algorithm. FIPS 203 claims security category 1.",
+    },
+    Algorithm {
+        id: "ML-KEM-768",
+        name: "Module-Lattice-Based Key-Encapsulation Mechanism, ML-KEM-768 parameter set",
+        family: ML_KEM_FAMILY,
+        purposes: &[Purpose::KeyEncapsulation],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category3,
+        references: &[FIPS_203],
+        notes: "Key-encapsulation mechanism, not a general-purpose encryption algorithm. FIPS 203 claims security category 3.",
+    },
+    Algorithm {
+        id: "ML-KEM-1024",
+        name: "Module-Lattice-Based Key-Encapsulation Mechanism, ML-KEM-1024 parameter set",
+        family: ML_KEM_FAMILY,
+        purposes: &[Purpose::KeyEncapsulation],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category5,
+        references: &[FIPS_203],
+        notes: "Key-encapsulation mechanism, not a general-purpose encryption algorithm. FIPS 203 claims security category 5.",
+    },
+    Algorithm {
+        id: "ML-DSA-44",
+        name: "Module-Lattice-Based Digital Signature Algorithm, ML-DSA-44 parameter set",
+        family: ML_DSA_FAMILY,
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category2,
+        references: &[FIPS_204],
+        notes: "Digital signature algorithm, not an encryption algorithm. FIPS 204 claims security category 2, reduced to category 1 if key generation uses an approved RBG with at least 128 but less than 192 bits of security strength (FIPS 204, Section 3.6.1).",
+    },
+    Algorithm {
+        id: "ML-DSA-65",
+        name: "Module-Lattice-Based Digital Signature Algorithm, ML-DSA-65 parameter set",
+        family: ML_DSA_FAMILY,
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category3,
+        references: &[FIPS_204],
+        notes: "Digital signature algorithm, not an encryption algorithm. FIPS 204 claims security category 3.",
+    },
+    Algorithm {
+        id: "ML-DSA-87",
+        name: "Module-Lattice-Based Digital Signature Algorithm, ML-DSA-87 parameter set",
+        family: ML_DSA_FAMILY,
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::Category5,
+        references: &[FIPS_204],
+        notes: "Digital signature algorithm, not an encryption algorithm. FIPS 204 claims security category 5.",
+    },
+    Algorithm {
+        id: "SLH-DSA",
+        name: "Stateless Hash-Based Digital Signature Algorithm",
+        family: "Stateless hash-based signature (derived from SPHINCS+)",
+        purposes: &[Purpose::DigitalSignature],
+        standardization: Standardization::NistFips,
+        quantum: QuantumClass::PostQuantumDesign,
+        pqc_category: PqcCategory::ParameterDependent,
+        references: &[FIPS_205],
+        notes: "Family-level entry. FIPS 205 specifies 12 parameter sets whose claimed security categories are 1, 3 or 5 depending on the parameter set; no single category applies to the family.",
+    },
+];
+
+/// All registry entries, in registry order.
 pub fn all() -> &'static [Algorithm] {
-    &[]
+    &REGISTRY
 }
 
-pub fn find(_id: &str) -> Option<&'static Algorithm> {
-    None
+/// Looks up an entry by identifier, ignoring ASCII case only.
+pub fn find(id: &str) -> Option<&'static Algorithm> {
+    REGISTRY.iter().find(|a| a.id.eq_ignore_ascii_case(id))
 }
 
 #[cfg(test)]
