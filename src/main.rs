@@ -1011,7 +1011,18 @@ fn radar(args: &[OsString]) -> Outcome {
 fn lab(args: &[OsString]) -> Outcome {
     match lab::parse(args) {
         Ok(lab::Command::Help) => Outcome::success(LAB_HELP.to_owned()),
-        Ok(lab::Command::Compare(..)) => todo!(),
+        Ok(lab::Command::Compare(scenario, runs)) => match lab::compare(scenario, runs) {
+            Ok(comparison) if comparison.unexpected == 0 => Outcome::success(comparison.report),
+            Ok(comparison) => Outcome {
+                stdout: comparison.report,
+                stderr: format!(
+                    "error: {} unexpected attempt outcome(s)\n",
+                    comparison.unexpected
+                ),
+                code: 1,
+            },
+            Err(message) => Outcome::error(1, format!("error: {message}\n")),
+        },
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{LAB_USAGE}")),
     }
 }
