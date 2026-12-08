@@ -5,10 +5,32 @@
 //! argument parsing. A finding is textual evidence only. See
 //! `docs/DISCOVERY.md`.
 
-use std::io;
+use std::fs::{self, DirEntry, File, ReadDir};
+use std::io::{self, ErrorKind, Read};
+use std::ops::ControlFlow;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::registry::Algorithm;
+use crate::registry::{self, Algorithm};
+
+/// Directory names (exact, case-sensitive) that are never listed.
+const EXCLUDED_DIRECTORIES: [&str; 9] = [
+    ".git",
+    "target",
+    "node_modules",
+    "vendor",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "build",
+    "dist",
+];
+
+/// File extensions (exact, case-sensitive) of eligible source files.
+const ELIGIBLE_EXTENSIONS: [&str; 19] = [
+    "rs", "py", "js", "ts", "jsx", "tsx", "java", "kt", "go", "c", "h", "cpp", "hpp", "cs", "php",
+    "rb", "pl", "pm", "sh",
+];
 
 /// Resource limits of one scan (see `docs/DISCOVERY.md`).
 #[derive(Clone, Copy, Debug)]
@@ -53,8 +75,11 @@ pub enum Reason {
 
 impl Reason {
     pub fn of(error: &io::Error) -> Self {
-        let _ = error;
-        Self::Io
+        match error.kind() {
+            ErrorKind::PermissionDenied => Self::PermissionDenied,
+            ErrorKind::NotFound => Self::NotFound,
+            _ => Self::Io,
+        }
     }
 }
 
@@ -101,22 +126,204 @@ impl Report {
 }
 
 /// Scans the directory `root`. `Err` only when `root` itself cannot be read.
+///
+/// The caller has already checked that `root` is a directory and not a
+/// symbolic link. Nothing below `root` is ever followed, written or
+/// modified; regular files are opened read-only.
 pub fn scan(root: &Path, limits: &Limits) -> Result<Report, Reason> {
-    let _ = (root, limits);
-    Ok(Report {
-        files_scanned: 0,
-        skipped: Skipped::default(),
-        errors: Vec::new(),
-        findings: Vec::new(),
-        limit: None,
-    })
+    let entries = fs::read_dir(root).map_err(|error| Reason::of(&error))?;
+    let mut scanner = Scanner {
+        limits,
+        entries_read: 0,
+        files_opened: 0,
+        bytes_read: 0,
+        report: Report {
+            files_scanned: 0,
+            skipped: Skipped::default(),
+            errors: Vec::new(),
+            findings: Vec::new(),
+            limit: None,
+        },
+    };
+    // A `Break` only means that a limit stopped the traversal; it is
+    // already recorded in the report.
+    let _ = scanner.walk(&PathBuf::new(), entries, 0);
+    Ok(scanner.report)
+}
+
+struct Scanner<'a> {
+    limits: &'a Limits,
+    entries_read: u64,
+    files_opened: u64,
+    bytes_read: u64,
+    report: Report,
+}
+
+impl Scanner<'_> {
+    fn stop(&mut self, kind: LimitKind, value: u64) -> ControlFlow<()> {
+        self.report.limit = Some((kind, value));
+        ControlFlow::Break(())
+    }
+
+    fn error(&mut self, path: &Path, reason: Reason) {
+        self.report.errors.push(ScanError {
+            path: path.to_path_buf(),
+            reason,
+        });
+    }
+
+    /// Depth-first traversal of one directory (relative path `dir`, at
+    /// `depth`), its entries sorted by raw file-name bytes.
+    fn walk(&mut self, dir: &Path, entries: ReadDir, depth: u64) -> ControlFlow<()> {
+        let mut sorted: Vec<(Vec<u8>, DirEntry)> = Vec::new();
+        for item in entries {
+            if self.entries_read >= self.limits.max_entries {
+                return self.stop(LimitKind::Entries, self.limits.max_entries);
+            }
+            self.entries_read += 1;
+            match item {
+                Ok(entry) => sorted.push((entry.file_name().as_bytes().to_vec(), entry)),
+                Err(error) => self.error(dir, Reason::of(&error)),
+            }
+        }
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (name, entry) in sorted {
+            let relative = dir.join(entry.file_name());
+            if name.first() == Some(&b'.') {
+                self.report.skipped.hidden += 1;
+                continue;
+            }
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) => {
+                    self.error(&relative, Reason::of(&error));
+                    continue;
+                }
+            };
+            if file_type.is_symlink() {
+                self.report.skipped.symbolic_link += 1;
+            } else if file_type.is_dir() {
+                if EXCLUDED_DIRECTORIES
+                    .iter()
+                    .any(|excluded| excluded.as_bytes() == name)
+                {
+                    self.report.skipped.excluded_directory += 1;
+                    continue;
+                }
+                if depth + 1 > self.limits.max_depth {
+                    return self.stop(LimitKind::Depth, self.limits.max_depth);
+                }
+                match fs::read_dir(entry.path()) {
+                    Ok(entries) => self.walk(&relative, entries, depth + 1)?,
+                    Err(error) => self.error(&relative, Reason::of(&error)),
+                }
+            } else if file_type.is_file() {
+                let eligible = relative.extension().is_some_and(|extension| {
+                    ELIGIBLE_EXTENSIONS
+                        .iter()
+                        .any(|allowed| allowed.as_bytes() == extension.as_bytes())
+                });
+                if eligible {
+                    self.scan_file(&entry.path(), relative)?;
+                } else {
+                    self.report.skipped.unsupported_extension += 1;
+                }
+            } else {
+                self.report.skipped.special_file += 1;
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn scan_file(&mut self, path: &Path, relative: PathBuf) -> ControlFlow<()> {
+        let limits = self.limits;
+        if self.files_opened >= limits.max_files {
+            return self.stop(LimitKind::Files, limits.max_files);
+        }
+        if self.bytes_read >= limits.max_total_bytes {
+            return self.stop(LimitKind::TotalBytes, limits.max_total_bytes);
+        }
+        self.files_opened += 1;
+
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) => {
+                self.error(&relative, Reason::of(&error));
+                return ControlFlow::Continue(());
+            }
+        };
+        match file.metadata() {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => {
+                self.error(&relative, Reason::NotRegularFile);
+                return ControlFlow::Continue(());
+            }
+            Err(error) => {
+                self.error(&relative, Reason::of(&error));
+                return ControlFlow::Continue(());
+            }
+        }
+        let mut content = Vec::new();
+        let result = (&file)
+            .take(limits.max_file_bytes.saturating_add(1))
+            .read_to_end(&mut content);
+        // On error, `content` still holds every byte read so far.
+        self.bytes_read += content.len() as u64;
+        if let Err(error) = result {
+            self.error(&relative, Reason::of(&error));
+            return ControlFlow::Continue(());
+        }
+        if content.len() as u64 > limits.max_file_bytes {
+            self.report.skipped.oversized += 1;
+            return ControlFlow::Continue(());
+        }
+
+        let matches = find_matches(&content);
+        let room = limits.max_findings - self.report.findings.len() as u64;
+        let complete = matches.len() as u64 <= room;
+        for (line, algorithm) in matches.into_iter().take(room as usize) {
+            self.report.findings.push(Finding {
+                path: relative.clone(),
+                line,
+                algorithm,
+            });
+        }
+        if !complete {
+            return self.stop(LimitKind::Findings, limits.max_findings);
+        }
+        self.report.files_scanned += 1;
+        ControlFlow::Continue(())
+    }
 }
 
 /// Returns `(line, algorithm)` for every registry identifier found in
-/// `content`, ordered by line and then by identifier bytes.
+/// `content`, ordered by line and then by identifier bytes; at most one
+/// entry per line and identifier.
 pub fn find_matches(content: &[u8]) -> Vec<(u64, &'static Algorithm)> {
-    let _ = content;
-    Vec::new()
+    let mut matches = Vec::new();
+    for (line, number) in content.split(|&byte| byte == b'\n').zip(1..) {
+        let start = matches.len();
+        for algorithm in registry::all() {
+            if occurs(line, algorithm.id.as_bytes()) {
+                matches.push((number, algorithm));
+            }
+        }
+        matches[start..].sort_by(|a, b| a.1.id.as_bytes().cmp(b.1.id.as_bytes()));
+    }
+    matches
+}
+
+/// True when `id` occurs in `line` (ASCII case-insensitive) with no ASCII
+/// letter or digit immediately before or after it.
+fn occurs(line: &[u8], id: &[u8]) -> bool {
+    let n = id.len();
+    line.len() >= n
+        && (0..=line.len() - n).any(|i| {
+            line[i..i + n].eq_ignore_ascii_case(id)
+                && (i == 0 || !line[i - 1].is_ascii_alphanumeric())
+                && (i + n == line.len() || !line[i + n].is_ascii_alphanumeric())
+        })
 }
 
 #[cfg(test)]
@@ -312,7 +519,13 @@ mod tests {
         report
             .findings
             .iter()
-            .map(|f| (f.path.to_string_lossy().into_owned(), f.line, f.algorithm.id))
+            .map(|f| {
+                (
+                    f.path.to_string_lossy().into_owned(),
+                    f.line,
+                    f.algorithm.id,
+                )
+            })
             .collect()
     }
 
@@ -400,7 +613,10 @@ mod tests {
         assert_eq!(over.files_scanned, 2);
         assert_eq!(
             found(&over),
-            [("a.rs".to_owned(), 1, "RSA"), ("b.rs".to_owned(), 1, "ECDH")]
+            [
+                ("a.rs".to_owned(), 1, "RSA"),
+                ("b.rs".to_owned(), 1, "ECDH")
+            ]
         );
     }
 
@@ -445,7 +661,10 @@ mod tests {
         assert_eq!(over.files_scanned, 0);
         assert_eq!(
             found(&over),
-            [("a.rs".to_owned(), 1, "RSA"), ("a.rs".to_owned(), 2, "ECDH")]
+            [
+                ("a.rs".to_owned(), 1, "RSA"),
+                ("a.rs".to_owned(), 2, "ECDH")
+            ]
         );
     }
 
