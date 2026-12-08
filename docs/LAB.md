@@ -35,7 +35,8 @@ s_client  --TCP-->  relay (horizon-pq)  --TCP-->  s_server
   the attempts strictly one after another: for each run, `x25519` and then
   `X25519MLKEM768`.
 - Every attempt uses a new `s_server` process, a new relay listener and a new
-  `s_client` process.
+  `s_client` process. The listener accepts one connection and is closed once
+  the client process has finished.
 - The relay copies opaque TCP bytes. It does not parse, decrypt, alter or
   terminate TLS and has no key material; it only delays, splits or stops
   forwarding, as the scenario says.
@@ -218,16 +219,27 @@ or security.
 - Authentication is classical; no post-quantum authentication is tested.
 - Other local processes, including other users', can connect to the loopback
   ports while an attempt waits. They cannot produce a `VERIFIED` result,
-  because the client still verifies the laboratory certificate and group. If
-  one takes the relay's single connection and the client's own connection is
-  then refused, the command stops with the laboratory failure
-  `TLS client could not connect to the relay` (exit 1). **This detection has a
-  gap:** if the client connects in the moment before the relay closes its
-  listener (the listener is checked every 10 ms), the connection is first
-  queued and then reset, which looks like any other dropped connection. The
-  attempt is then judged by what the relay saw of the other process, and can
-  be reported as `INJECTED_TERMINATION` or `HANDSHAKE_FAILED`. Run the
-  laboratory on a host you do not share with untrusted users.
+  because the client still verifies the laboratory certificate and group. The
+  relay accepts exactly one connection and keeps its listener open, without
+  accepting again, until the client process has finished:
+  - If another process wins that accept, it sees only an opaque relay to the
+    laboratory server. The real client's connection stays queued: it receives
+    no data and is not reset while the client runs, so the client ends at its
+    deadline (up to 10 s) and the command stops with the laboratory failure
+    `TLS client did not finish within its deadline and was terminated`
+    (exit 1).
+  - A process that connects after the real client stays queued and has no
+    effect on the attempt.
+  - A client that reports that its TCP connection could not be established
+    (`connect:errno=`) is the laboratory failure
+    `TLS client could not connect to the relay` (exit 1).
+
+  Through the relay port such a process can therefore make the command fail,
+  but not report an outcome for a connection the client had no part in. The
+  server also accepts only one connection; in the cases tried (first attempt,
+  `x25519`), a process that took it likewise ended the command with a
+  laboratory failure. Run the laboratory on a host you do not share with
+  untrusted users.
 - Sources: [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) (TLS 1.3),
   [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024) (`X25519MLKEM768`,
   0x11EC), the IANA TLS Supported Groups registry (`x25519`, 0x001D), RFC 9293
