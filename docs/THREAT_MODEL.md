@@ -33,8 +33,9 @@ writes, and it processes no user data beyond its command-line arguments.
 - **Command-line arguments → program**: arguments are untrusted input.
 - **Program → stdout/stderr**: output streams may be closed, full or
   redirected.
-- **Contributors → repository**: changes enter only through reviewed
-  pull requests.
+- **Contributors → repository**: by project convention, changes are
+  proposed through pull requests and reviewed before merging. This is not
+  yet technically enforced (no branch protection is configured).
 - **Toolchain → binary**: the build trusts the Rust toolchain; there are no
   third-party crates.
 
@@ -47,7 +48,7 @@ writes, and it processes no user data beyond its command-line arguments.
 | Supply-chain compromise through dependencies | No third-party dependencies; `Cargo.lock` committed; builds use `--locked`. |
 | Secrets or machine-specific data committed to the repository | Review of tracked files before release; local tooling is excluded from version control. |
 | Users rely on the project for protection it does not provide | Documentation states the experimental status and that no cryptographic protection is provided; no FIPS validation or certification is claimed. |
-| Unreviewed or malicious changes | Changes are reviewed through pull requests before merging. |
+| Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
 
