@@ -2,8 +2,8 @@
 
 This is the threat model for HORIZON-PQ `0.1.0`. It covers the engineering
 foundation, the cryptographic registry, the textual discovery scanner
-(HPQ-S02), the HNDL assessment (HPQ-S03) and the TLS 1.3 negotiation
-inspector (HPQ-S04), and will be revised when an approved mission changes
+(HPQ-S02), the HNDL assessment (HPQ-S03), the TLS 1.3 negotiation
+inspector (HPQ-S04) and the local TLS experiment laboratory (HPQ-S05), and will be revised when an approved mission changes
 what the software does.
 
 ## Scope
@@ -18,9 +18,12 @@ local files and paths**: `scan`, and since HPQ-S03 `risk scan`, lists
 directories and reads allowlisted files, read-only, below a directory the
 user names. `registry`, `scan` and `risk` are offline and start no
 subprocess. Since HPQ-S04, `radar probe` (see [RADAR.md](RADAR.md)) is the
-only network-active command: it runs the local OpenSSL executable, which
-performs one TLS 1.3 handshake with a host and port the user names.
-HORIZON-PQ implements no cryptography itself and writes no files.
+only command that reaches other hosts: it runs the local OpenSSL executable,
+which performs one TLS 1.3 handshake with a host and port the user names.
+Since HPQ-S05, `lab compare` (see [LAB.md](LAB.md)) runs OpenSSL servers and
+clients on IPv4 loopback with its own relay between them, and writes
+ephemeral certificates and a throwaway key to a private temporary directory.
+HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
 
@@ -36,6 +39,9 @@ HORIZON-PQ implements no cryptography itself and writes no files.
 - For `radar`: the `openssl` executable found on the invoking user's `PATH`,
   its system configuration, libraries and default trust store are trusted,
   and the user is authorized to connect to the probed endpoint.
+- For `lab`: the same trust in `openssl`; the system temporary directory is
+  not controlled by an adversary with the user's privileges, and the host is
+  not shared with untrusted users.
 
 ## Assets
 
@@ -54,7 +60,9 @@ HORIZON-PQ implements no cryptography itself and writes no files.
 - **Terminal integrity**: the user's terminal, which displays names taken
   from the scanned tree and text derived from a probed server.
 - **Accuracy of observations**: a `radar` report must never present a
-  failed, unverified or classical handshake as verified or hybrid.
+  failed, unverified or classical handshake as verified or hybrid. The same
+  holds for `lab`, which must also never present an injected termination as a
+  cryptographic failure.
 
 ## Trust boundaries
 
@@ -69,6 +77,8 @@ HORIZON-PQ implements no cryptography itself and writes no files.
   provider's output text, which can contain data from the server.
 - **Program → provider executable**: arguments and environment passed to
   `openssl`.
+- **Local processes → laboratory sockets**: any local process can connect to
+  the loopback ports of a running `lab compare`.
 - **Contributors → repository**: by project convention, changes are
   proposed through pull requests and reviewed before merging. This is not
   yet technically enforced (no branch protection is configured).
@@ -102,6 +112,12 @@ HORIZON-PQ implements no cryptography itself and writes no files.
 | Hanging or unbounded provider output exhausts time or memory | 10 s deadline and 256 KiB capture limit per run; the child is killed and reaped. |
 | Terminal injection through certificate or provider text | Every displayed value from the provider, host or CA path is escaped; raw provider output is not printed. |
 | A hybrid result is read as complete post-quantum security | Each report states that authentication algorithms are not assessed and lists what one observation does not show. |
+| `lab` used against other systems | No host, port, file or provider option; both listeners and the client are fixed to 127.0.0.1 with kernel-chosen ports. |
+| False successful or false hybrid laboratory result | Each attempt needs a successful client exit, TLS 1.3, verification of the laboratory chain and address, and exactly the requested group; both sides offer only that group; a client certificate request is never a success; an injected condition takes precedence over anything the client printed. |
+| Laboratory key exposure or use of a global trust store | Directory created anew with mode 0700, never reused or followed; CA key deleted after signing; directory removed on every handled path; the client trusts only the laboratory CA; no trust store is changed. |
+| TLS interception by the relay | The relay copies opaque bytes; it has no keys and no TLS code. |
+| Hanging or unbounded experiment | Run count, overall, attempt, step and socket deadlines; output and forwarded-byte limits; sequential attempts; servers killed and reaped and threads joined. |
+| Laboratory results read as network or production conclusions | Every report ends with measurement notes; [LAB.md](LAB.md) separates stream chunking, artificial delay and stream limits from real network behavior. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -157,20 +173,32 @@ HORIZON-PQ implements no cryptography itself and writes no files.
   the server would go on to accept the connection or any request.
 - **One observation**: a result does not describe other connections.
 
+### Residual risks of `lab`
+
+- **Provider substitution** and **system configuration**: as for `radar`.
+- **Local interference**: another local process can connect to a loopback
+  port during an attempt and disturb it, including triggering an injected
+  condition. It cannot produce a verified result.
+- **Abrupt termination**: a signal or power loss can leave the temporary
+  directory with its one-day laboratory key.
+- **Descendant processes**: only the provider process itself is killed.
+- **Client view**: a verified attempt does not show that the server completed
+  the handshake.
+
 ## Security non-goals
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
 - Provide confidentiality, integrity or authenticity for any data.
 - Implement or expose cryptographic algorithms, keys or protocols. (`radar`
-  delegates the TLS handshake to OpenSSL.)
+  and `lab` delegate TLS and certificates to OpenSSL.)
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
   source files; it is not comprehensive and is not a semantic analysis.
   `risk` only evaluates algorithm-level metadata against a scenario the
   operator declares; it does not analyze protocols, implementations, key
   management or data flows. `radar` only reports the key agreement of one
-  handshake.
+  handshake, and `lab` only observes OpenSSL talking to itself on loopback.
 - Defend against an attacker who controls the host, the operating system or
   the build toolchain.
 - Resist side-channel or physical attacks.

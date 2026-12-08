@@ -13,14 +13,17 @@ src/registry.rs     static registry data and lookup (with unit tests)
 src/discovery.rs    scan traversal and matching (with unit tests)
 src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
+src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
+tests/lab.rs        integration tests for lab (real and fake provider)
 ```
 
-The program is five source files: `main.rs` depends on `registry.rs`,
-`discovery.rs`, `risk.rs` and `radar.rs`; `discovery.rs` and `risk.rs` each
+The program is six source files: `main.rs` depends on `registry.rs`,
+`discovery.rs`, `risk.rs`, `radar.rs` and `lab.rs`; `lab.rs` reuses the
+provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
 depend on `registry.rs` and not on each other. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks.
@@ -29,13 +32,15 @@ identifiers, which a unit test checks.
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
 `--help`, `--version`, the `registry` command (`list`, `show`, `--help`),
 the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
-(`assess`, `scan`, `--help`, and the scenario options) and the `radar`
-command (`probe`, `--help`). It renders registry
+(`assess`, `scan`, `--help`, and the scenario options), the `radar`
+command (`probe`, `--help`) and the `lab` command, whose arguments are parsed
+in `lab.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
-`scan`, `risk` and `radar` diagnostics alike), writes results to stdout and errors to
+`scan`, `risk`, `radar` and `lab` diagnostics alike), writes results to stdout and errors to
 stderr, and reports results through its exit code (0 success, 1 incomplete
-scan, unreadable directory, failed probe or stdout write failure, 2 usage
+scan, unreadable directory, failed probe, failed experiment or stdout write
+failure, 2 usage
 error). For
 `scan` and `risk scan`, one shared function validates the directory argument
 with `lstat` (never following its final component) before calling the
@@ -72,6 +77,14 @@ arguments, an empty environment, no shell, no input, a deadline and an
 output limit (two reader threads drain its pipes). It is written for this
 one provider; there is no provider abstraction.
 
+`src/lab.rs` implements the laboratory described in [LAB.md](LAB.md): pure
+scenario rules, outcome precedence, aggregation and report rendering, and the
+orchestration: a private temporary directory with ephemeral certificates, one
+`s_server` and one `s_client` process per attempt, and a TCP relay on
+127.0.0.1 that forwards opaque bytes on two threads. It reuses the bounded
+runner, version check, evidence parser and group classification of
+`radar.rs`.
+
 Data flow of `scan`:
 
 ```text
@@ -99,12 +112,23 @@ arguments -> main.rs (parse) -> radar::probe -> CA file check -> resolve openssl
           -> classify -> render, escape -> main.rs -> stdout / stderr / exit code
 ```
 
-There are no libraries, configuration files or persistent state, and the
-program does not write files. `registry`, `scan` and `risk` are offline and
-start no subprocess; `scan` and `risk scan` only read files and directories
-below the directory they are given. Only `radar probe` uses threads, a
-subprocess and, through it, the network; HORIZON-PQ itself contains no
-network or TLS code.
+Data flow of `lab compare`:
+
+```text
+arguments -> lab::parse -> lab::compare -> resolve openssl, version
+          -> temporary directory -> openssl req / x509 (certificates)
+          -> per attempt: s_server -> relay <- s_client -> outcome
+          -> render -> remove directory -> main.rs -> stdout / stderr / exit code
+```
+
+There are no libraries, configuration files or persistent state. The only
+files written are the temporary laboratory certificates and key of `lab
+compare`, removed before it returns. `registry`, `scan` and `risk` are offline
+and start no subprocess; `scan` and `risk scan` only read files and
+directories below the directory they are given. Only `radar probe` and `lab
+compare` use threads and subprocesses; `radar probe` reaches the network
+through the provider, and `lab compare` opens loopback sockets of its own.
+HORIZON-PQ itself contains no TLS or cryptographic code.
 
 ## Future module boundaries (conceptual only)
 
@@ -141,8 +165,9 @@ pinned through the committed `Cargo.lock`.
 ## Cryptographic providers
 
 HORIZON-PQ must not implement its own cryptographic primitives. `radar`
-delegates the TLS handshake and certificate verification to the installed
-OpenSSL executable, a runtime requirement of that command only. When
+and `lab` delegate the TLS handshake, certificate verification and (for `lab`)
+certificate generation to the installed OpenSSL executable, a runtime
+requirement of those commands only. When
 cryptographic functionality is approved, the project will prefer
 well-reviewed, actively maintained cryptographic providers and implementations
 of the NIST standards (FIPS 203, FIPS 204, FIPS 205) over custom code. Using a
