@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
+use std::time::Duration;
 
 use crate::{escape, radar};
 
@@ -41,6 +42,15 @@ impl Scenario {
         }
     }
 }
+
+/// Relay buffer, one per direction.
+const BUFFER: usize = 16_384;
+/// Delay of the latency scenario before each forwarded read.
+const LATENCY: Duration = Duration::from_millis(50);
+/// Largest write of the chunking scenario.
+const CHUNK: usize = 32;
+/// Client-to-server bytes allowed by the byte-budget scenario.
+const BYTE_BUDGET: usize = 1024;
 
 /// Largest accepted `--runs` value.
 const MAX_RUNS: u8 = 20;
@@ -113,6 +123,48 @@ pub fn parse(args: &[OsString]) -> Result<Command, String> {
         scenario.ok_or_else(|| "error: missing required option '--scenario'".to_owned())?;
     let runs = runs.ok_or_else(|| "error: missing required option '--runs'".to_owned())?;
     Ok(Command::Compare(scenario, runs))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    ClientToServer,
+    ServerToClient,
+}
+
+/// What the relay does with the bytes of one successful read.
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    /// Wait, then write in pieces of at most `chunk` bytes.
+    Forward { delay: Duration, chunk: usize },
+    /// Forward nothing and end the connection, for this reason.
+    Inject(&'static str),
+}
+
+/// The scenario applied to `length` bytes read after `forwarded` bytes were
+/// already forwarded in `direction`.
+fn rule(scenario: Scenario, direction: Direction, forwarded: usize, length: usize) -> Action {
+    let forward = |delay, chunk| Action::Forward { delay, chunk };
+    match (scenario, direction) {
+        (Scenario::ByteBudget, Direction::ClientToServer) if forwarded + length > BYTE_BUDGET => {
+            Action::Inject("byte budget of 1024 bytes client to server exceeded")
+        }
+        (Scenario::Disconnect, Direction::ServerToClient) => {
+            Action::Inject("disconnected at the first server data")
+        }
+        (Scenario::Latency, _) => forward(LATENCY, BUFFER),
+        (Scenario::Chunking, _) => forward(Duration::ZERO, CHUNK),
+        _ => forward(Duration::ZERO, BUFFER),
+    }
+}
+
+/// Minimum, median (rounded down) and maximum; `None` without values.
+fn spread(values: &[u128]) -> Option<(u128, u128, u128)> {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    let (min, max) = (*sorted.first()?, *sorted.last()?);
+    let upper = sorted[sorted.len() / 2];
+    let lower = sorted[(sorted.len() - 1) / 2];
+    Some((min, lower + (upper - lower) / 2, max))
 }
 
 #[cfg(test)]
@@ -244,6 +296,73 @@ mod tests {
         assert_eq!(
             parse(&["compare".into(), "--scenario".into(), raw]),
             Err("error: invalid value '\\xff' for '--scenario': expected baseline, latency, chunking, byte-budget or disconnect".to_owned())
+        );
+    }
+
+    const BOTH: [Direction; 2] = [Direction::ClientToServer, Direction::ServerToClient];
+
+    fn forward(delay_ms: u64, chunk: usize) -> Action {
+        Action::Forward {
+            delay: Duration::from_millis(delay_ms),
+            chunk,
+        }
+    }
+
+    #[test]
+    fn baseline_latency_and_chunking_rules_apply_to_both_directions() {
+        for direction in BOTH {
+            for (scenario, expected) in [
+                (Scenario::Baseline, forward(0, 16_384)),
+                (Scenario::Latency, forward(50, 16_384)),
+                (Scenario::Chunking, forward(0, 32)),
+            ] {
+                assert_eq!(rule(scenario, direction, 5000, 16_384), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn chunking_splits_a_read_into_pieces_of_at_most_32_bytes() {
+        let Action::Forward { chunk, .. } = rule(Scenario::Chunking, BOTH[0], 0, 70) else {
+            panic!("chunking never injects");
+        };
+        let sizes: Vec<usize> = [0_u8; 70].chunks(chunk).map(<[u8]>::len).collect();
+        assert_eq!(sizes, [32, 32, 6]);
+    }
+
+    #[test]
+    fn byte_budget_allows_exactly_1024_bytes_client_to_server() {
+        let budget =
+            |direction, forwarded, length| rule(Scenario::ByteBudget, direction, forwarded, length);
+        let injected = Action::Inject("byte budget of 1024 bytes client to server exceeded");
+        use Direction::{ClientToServer as C2s, ServerToClient as S2c};
+        assert_eq!(budget(C2s, 0, 1024), forward(0, 16_384));
+        assert_eq!(budget(C2s, 1000, 24), forward(0, 16_384));
+        assert_eq!(budget(C2s, 0, 1025), injected);
+        assert_eq!(budget(C2s, 1024, 1), injected);
+        assert_eq!(budget(S2c, 4000, 16_384), forward(0, 16_384));
+    }
+
+    #[test]
+    fn disconnect_injects_on_server_data_only() {
+        let disconnect = |direction| rule(Scenario::Disconnect, direction, 0, 1);
+        assert_eq!(
+            disconnect(Direction::ServerToClient),
+            Action::Inject("disconnected at the first server data")
+        );
+        assert_eq!(disconnect(Direction::ClientToServer), forward(0, 16_384));
+    }
+
+    #[test]
+    fn spread_is_min_lower_rounded_median_and_max() {
+        assert_eq!(spread(&[]), None);
+        assert_eq!(spread(&[7]), Some((7, 7, 7)));
+        assert_eq!(spread(&[9, 1, 5]), Some((1, 5, 9)));
+        assert_eq!(spread(&[4, 1]), Some((1, 2, 4)));
+        assert_eq!(spread(&[10, 40, 20, 31]), Some((10, 25, 40)));
+        assert_eq!(
+            spread(&[u128::MAX, u128::MAX - 2]),
+            Some((u128::MAX - 2, u128::MAX - 1, u128::MAX))
         );
     }
 }
