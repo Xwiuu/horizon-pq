@@ -737,6 +737,56 @@ fn control_characters_from_the_provider_are_escaped() {
     assert_success(&fake.probe_localhost(), &report.text());
 }
 
+const CLIENT_CERT_MESSAGE: &str = "TLS 1.3 handshake not completed: the server requested a client certificate, which radar does not provide";
+
+const MARKER: &str = "Requested Signature Algorithms: ecdsa_secp256r1_sha256:ed25519";
+
+#[test]
+fn client_certificate_request_never_gives_a_report() {
+    let duplicate = [&EVIDENCE[..], &EVIDENCE[..], &[MARKER]].concat();
+    let complete = [&[MARKER], &EVIDENCE[..]].concat();
+    let trailing = [&EVIDENCE[..], &[MARKER]].concat();
+    for script in [
+        // Forged or genuine complete hybrid evidence and exit status 0.
+        emit(&complete),
+        emit(&trailing),
+        // Checked before the duplicate and completeness checks.
+        emit(&duplicate),
+        emit(&[MARKER]),
+        emit(&["Requested Signature Algorithms:"]),
+        format!("{}exit 1", emit(&complete)),
+        format!("{}exit 3", emit(&[MARKER])),
+        format!("{}kill -TERM $$", emit(&[MARKER])),
+    ] {
+        let fake = Fake::new(&script);
+        assert_failure(&fake.probe_localhost(), CLIENT_CERT_MESSAGE);
+    }
+}
+
+#[test]
+fn verify_error_takes_precedence_over_client_certificate_request() {
+    let fake = Fake::new(&format!(
+        "{}exit 1",
+        emit(&[MARKER, "verify error:num=62:hostname mismatch"])
+    ));
+    assert_failure(
+        &fake.probe_localhost(),
+        "peer verification failed: hostname mismatch (provider verify code 62)",
+    );
+}
+
+#[test]
+fn client_certificate_marker_is_an_exact_stderr_line_prefix() {
+    let mut lines = EVIDENCE.to_vec();
+    lines.extend([
+        "  Requested Signature Algorithms: ed25519",
+        "requested signature algorithms: ed25519",
+        "Requested Signature Algorithms ed25519",
+    ]);
+    let fake = Fake::new(&format!("echo '{MARKER}'\n{}", emit(&lines)));
+    assert_success(&fake.probe_localhost(), &fake_report().text());
+}
+
 const LIMIT_MESSAGE: &str = "TLS provider output exceeded 262144 bytes and was terminated";
 const DEADLINE_MESSAGE: &str = "TLS provider did not finish within 10 seconds and was terminated";
 
@@ -845,6 +895,7 @@ fn provider_argv_is_exact() {
         "s_client",
         "-connect",
         "a-b.Example:8443",
+        "-4",
         "-servername",
         "a-b.Example",
         "-verify_hostname",
@@ -859,6 +910,7 @@ fn provider_argv_is_exact() {
         "s_client",
         "-connect",
         "192.0.2.7:1",
+        "-4",
         "-noservername",
         "-verify_ip",
         "192.0.2.7",
@@ -1062,6 +1114,10 @@ struct Lab {
 
 impl Lab {
     fn start(protocol: &str, group: &str, san: &str) -> Self {
+        Self::start_with(protocol, group, san, &[])
+    }
+
+    fn start_with(protocol: &str, group: &str, san: &str, extra: &[&str]) -> Self {
         let dir = TempDir::new();
         let key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"];
         let mut ca = vec!["req", "-x509", "-nodes", "-days", "1"];
@@ -1102,6 +1158,7 @@ impl Lab {
                 .args(["s_server", "-accept", &format!("127.0.0.1:{port}")])
                 .args([protocol, "-groups", group])
                 .args(["-cert", "leaf.pem", "-key", "leaf.key"])
+                .args(extra)
                 .current_dir(&dir.0)
                 // Held open: s_server closes connections on stdin EOF.
                 .stdin(Stdio::piped())
@@ -1336,4 +1393,44 @@ fn probe_writes_no_files() {
         .expect("run");
     assert_eq!(output.status.code(), Some(0));
     assert!(cwd.is_empty() && home.is_empty());
+}
+
+/// A server that asks for a client certificate: `-verify` makes it optional,
+/// `-Verify` required.
+fn client_certificate_lab(option: &str) -> Lab {
+    let extra = [option, "1", "-CAfile", "ca.pem"];
+    Lab::start_with("-tls1_3", "X25519MLKEM768", LAB_SAN, &extra)
+}
+
+#[test]
+fn lab_required_client_certificate_never_completes() {
+    // The server rejects only after the client has finished its side, so a
+    // single run could pass by timing alone.
+    let lab = client_certificate_lab("-Verify");
+    for run in 1..=20 {
+        let output = lab.probe("localhost");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("error: {CLIENT_CERT_MESSAGE}\n"),
+            "run {run}"
+        );
+        assert_failure(&output, CLIENT_CERT_MESSAGE);
+    }
+}
+
+#[test]
+fn lab_optional_client_certificate_is_not_completed() {
+    let lab = client_certificate_lab("-verify");
+    assert_failure(&lab.probe("localhost"), CLIENT_CERT_MESSAGE);
+}
+
+#[test]
+fn lab_dns_names_are_resolved_to_ipv4_only() {
+    let lab = Lab::tls13("X25519MLKEM768");
+    // Silent listener where `localhost` would be reached over IPv6.
+    let ipv6 = TcpListener::bind(("::1", lab.port)).expect("bind IPv6 loopback");
+    ipv6.set_nonblocking(true).expect("nonblocking");
+    lab.assert_observed("localhost", X25519MLKEM768);
+    let connection = ipv6.accept().map(|_| ()).map_err(|error| error.kind());
+    assert_eq!(connection, Err(std::io::ErrorKind::WouldBlock));
 }
