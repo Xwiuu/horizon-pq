@@ -2,6 +2,7 @@ mod discovery;
 mod kem;
 mod lab;
 mod migration;
+mod policy;
 mod radar;
 mod registry;
 mod risk;
@@ -54,6 +55,9 @@ macro_rules! root_usage {
             " migrate <COMMAND>\n",
             "       ",
             name!(),
+            " policy <COMMAND>\n",
+            "       ",
+            name!(),
             " radar <COMMAND>\n",
             "       ",
             name!(),
@@ -91,6 +95,28 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
+        )
+    };
+}
+
+macro_rules! policy_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " policy list\n",
+            "       ",
+            name!(),
+            " policy show <PROFILE>\n",
+            "       ",
+            name!(),
+            " policy check <PROFILE> <ALGORITHM> --usage <USAGE>\n",
+            "       ",
+            name!(),
+            " policy scan <PROFILE> <DIRECTORY> [--usage <USAGE>]\n",
+            "       ",
+            name!(),
+            " policy --help\n",
         )
     };
 }
@@ -249,6 +275,7 @@ const HELP: &str = concat!(
     "  scan       Find textual algorithm references in local source files\n",
     "  risk       Assess HNDL migration-planning indicators for a scenario\n",
     "  migrate    Explain post-quantum migration guidance for algorithms\n",
+    "  policy     Evaluate algorithms against HORIZON-PQ experimental internal policies\n",
     "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
     "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
     "  kem        Run experimental ML-KEM key operations through OpenSSL\n",
@@ -517,6 +544,56 @@ const SECURE_HELP: &str = concat!(
     "     filesystem, certificate, profile, decryption or publication failure\n",
     "  2  Usage error\n",
 );
+const POLICY_USAGE: &str = policy_usage!();
+const POLICY_HELP: &str = concat!(
+    "Evaluate registry algorithms against HORIZON-PQ experimental internal policy\n",
+    "profiles, from an operator-declared usage or a static text scan. Advisory,\n",
+    "offline and read-only: not enforcement, certification, compliance judgment\n",
+    "or security guarantee. The profiles are not NIST, CNSA, government or\n",
+    "regulatory profiles.\n",
+    "\n",
+    policy_usage!(),
+    "\n",
+    "PROFILE: compatibility | pq-transition | pq-preferred\n",
+    "USAGE: signature | key-establishment | encryption | hashing | unknown\n",
+    "  (required for check; scan defaults to unknown for every finding)\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Evaluation complete, whatever the outcome\n",
+    "  1  Directory scan incomplete, directory unreadable, or output write failure\n",
+    "  2  Usage error, unknown profile or algorithm, invalid DIRECTORY\n",
+);
+const POLICY_DISCLAIMER: &str = "\
+These are HORIZON-PQ experimental internal policies: project choices informed
+by NIST guidance, not NIST, CNSA, government or regulatory profiles. They
+grant no certification, compliance or security approval.
+";
+const POLICY_REFERENCES: &str = "\
+References (official facts; every outcome assignment is a project choice):
+  NIST CSWP 39-upd1 (Dec 19, 2025; updated 2026-06-29); CSWP 39 is withdrawn.
+  NIST IR 8547 (final, October 2026): Tables 1, 2 and 4; Sec. 4.1.3.
+  NIST FIPS 203, FIPS 204, FIPS 205 (Aug 13, 2024).
+  NIST SP 800-57 Part 1 Rev. 5.
+";
+const POLICY_LIMITATIONS: &str = "\
+Limitations:
+  Advisory only: no enforcement, no compliance claim, no certification or
+  security approval. Nothing is evaluated beyond the algorithm identifier and
+  the declared usage. Standalone hybrid KEM is not implemented (HPQ-S09
+  deferred); TLS hybrid observations (radar) do not imply it. HORIZON-PQ
+  provides no production-qualified cryptographic protection.
+  Details: docs/POLICY.md
+";
+const POLICY_NOTES: &str = "\
+Notes:
+  Findings are textual matches only, not confirmed cryptographic use, and
+  provider availability was not checked. One shared usage was applied to every
+  finding; each outcome holds only if the match reflects real use in that
+  context. Zero findings is not compliance or security, and no system-wide
+  claim is made.
+";
+const POLICY_ZERO_FINDINGS: &str =
+    "  No registry identifier was found. This is not evidence of policy compliance or security.\n";
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -531,6 +608,9 @@ fn main() -> ExitCode {
         }
         if first == "migrate" {
             return finish(migrate(rest));
+        }
+        if first == "policy" {
+            return finish(policy(rest));
         }
         if first == "radar" {
             return finish(radar(rest));
@@ -710,6 +790,10 @@ impl Outcome {
 
     fn migrate_usage_error(first_line: String) -> Self {
         Self::error(2, format!("{first_line}\n{MIGRATE_USAGE}"))
+    }
+
+    fn policy_usage_error(first_line: String) -> Self {
+        Self::error(2, format!("{first_line}\n{POLICY_USAGE}"))
     }
 
     fn radar_usage_error(first_line: String) -> Self {
@@ -1641,6 +1725,303 @@ fn render_migrate_report(report: &Report, context: &MigrateContext) -> String {
     out.push_str(MIGRATE_WARNINGS);
     out.push('\n');
     out.push_str(MIGRATE_LIMITATIONS);
+    out
+}
+
+/// `policy list|show|check|scan`: advisory evaluation, pure and offline.
+fn policy(args: &[OsString]) -> Outcome {
+    let Some((command, rest)) = args.split_first() else {
+        return Outcome::policy_usage_error("error: missing policy command".to_owned());
+    };
+    match command.as_bytes() {
+        b"--help" | b"list" => return policy_no_target(command, rest),
+        b"show" | b"check" | b"scan" => {}
+        _ => {
+            return Outcome::policy_usage_error(format!(
+                "error: unrecognized policy command '{}'",
+                escape(command.as_bytes())
+            ));
+        }
+    }
+    let is_show = command.as_bytes() == b"show";
+    let is_check = command.as_bytes() == b"check";
+    // Positionals first: PROFILE, then ALGORITHM or DIRECTORY.
+    let wanted = if is_show { 1 } else { 2 };
+    let mut positionals: Vec<&OsString> = Vec::new();
+    let mut rest = rest;
+    while positionals.len() < wanted {
+        let Some((token, tail)) = rest.split_first() else {
+            let missing = if positionals.is_empty() {
+                "profile"
+            } else if is_check {
+                "algorithm identifier"
+            } else {
+                "directory argument"
+            };
+            return Outcome::policy_usage_error(format!("error: missing {missing}"));
+        };
+        if token.as_bytes().starts_with(b"-") {
+            return Outcome::policy_usage_error(format!(
+                "error: unrecognized option '{}'",
+                escape(token.as_bytes())
+            ));
+        }
+        positionals.push(token);
+        rest = tail;
+    }
+    let usage = match parse_policy_usage(rest, is_show) {
+        Ok(usage) => usage,
+        Err(first_line) => return Outcome::policy_usage_error(first_line),
+    };
+    let usage = match (usage, is_check) {
+        (Some(usage), _) => Some(usage),
+        (None, true) => {
+            return Outcome::policy_usage_error(
+                "error: missing required option '--usage'".to_owned(),
+            );
+        }
+        (None, false) => None,
+    };
+    let Some(profile) = policy::Profile::find(positionals[0].as_bytes()) else {
+        return Outcome::error(2, unknown_profile(positionals[0]));
+    };
+    if is_show {
+        return Outcome::success(render_policy_show(profile));
+    }
+    let target = positionals[1];
+    if !is_check {
+        let declared = usage.is_some();
+        let context = PolicyContext {
+            profile,
+            usage: usage.unwrap_or(migration::Usage::Unknown),
+            declared,
+        };
+        match scan_root(target) {
+            Ok(report) => Outcome::scanned(&report, render_policy_report(&report, &context)),
+            Err(outcome) => outcome,
+        }
+    } else {
+        // A non-UTF-8 identifier never matches.
+        match target.to_str().and_then(registry::find) {
+            Some(algorithm) => {
+                let usage = usage.unwrap_or(migration::Usage::Unknown);
+                Outcome::success(render_policy_check(profile, algorithm, usage))
+            }
+            None => Outcome::error(2, unknown_algorithm(target)),
+        }
+    }
+}
+
+/// `--help` and `list`, which take no further argument.
+fn policy_no_target(command: &OsString, rest: &[OsString]) -> Outcome {
+    if let Some(extra) = rest.first() {
+        return Outcome::policy_usage_error(format!(
+            "error: unexpected argument '{}'",
+            escape(extra.as_bytes())
+        ));
+    }
+    if command.as_bytes() == b"list" {
+        Outcome::success(render_policy_list())
+    } else {
+        Outcome::success(POLICY_HELP.to_owned())
+    }
+}
+
+/// Parses the only policy option, `--usage <USAGE>` (never accepted for
+/// `show`); `Err` holds the first line of the usage error.
+fn parse_policy_usage(
+    options: &[OsString],
+    forbidden: bool,
+) -> Result<Option<migration::Usage>, String> {
+    let mut usage = None;
+    let mut tokens = options.iter();
+    while let Some(token) = tokens.next() {
+        if forbidden || token.as_bytes() != b"--usage" {
+            let what = if token.as_bytes().starts_with(b"-") {
+                "unrecognized option"
+            } else {
+                "unexpected argument"
+            };
+            return Err(format!("error: {what} '{}'", escape(token.as_bytes())));
+        }
+        if usage.is_some() {
+            return Err("error: duplicate option '--usage'".to_owned());
+        }
+        let Some(value) = tokens.next() else {
+            return Err("error: missing value for '--usage'".to_owned());
+        };
+        usage = Some(
+            migration::Usage::ALL
+                .into_iter()
+                .find(|u| u.label().as_bytes() == value.as_bytes())
+                .ok_or_else(|| {
+                    format!(
+                        "error: invalid value '{}' for '--usage': expected signature, key-establishment, encryption, hashing or unknown",
+                        escape(value.as_bytes())
+                    )
+                })?,
+        );
+    }
+    Ok(usage)
+}
+
+fn unknown_profile(id: &OsStr) -> String {
+    format!(
+        "error: unknown policy profile '{}'\nRun '{} policy list' to see supported profiles.\n",
+        escape(id.as_bytes()),
+        name!(),
+    )
+}
+
+fn render_policy_list() -> String {
+    let mut out = String::from("HORIZON-PQ policy profiles\n\n");
+    for profile in policy::Profile::ALL {
+        let _ = writeln!(out, "  {:<15}{}", profile.id(), profile.summary());
+    }
+    out.push('\n');
+    out.push_str(POLICY_DISCLAIMER);
+    out
+}
+
+fn render_policy_show(profile: policy::Profile) -> String {
+    let mut out = String::from("HORIZON-PQ policy profile\n");
+    let _ = writeln!(out, "Profile: {}", profile.id());
+    let _ = writeln!(out, "Summary: {}", profile.summary());
+    out.push('\n');
+    out.push_str(POLICY_DISCLAIMER);
+    out.push_str("\nOutcomes:\n");
+    for outcome in policy::Outcome::ALL {
+        let _ = writeln!(out, "  {}", outcome.label());
+        write_indented(&mut out, "    ", outcome.definition());
+    }
+    out.push_str("\nRules (first match wins; global rules precede profile rules):\n");
+    for rule in profile.rules() {
+        let _ = writeln!(
+            out,
+            "  {}  {} -> {}",
+            rule.label(),
+            rule.condition(),
+            rule.outcome().label()
+        );
+    }
+    out.push('\n');
+    out.push_str(POLICY_REFERENCES);
+    out.push('\n');
+    out.push_str(POLICY_LIMITATIONS);
+    out
+}
+
+fn render_policy_check(
+    profile: policy::Profile,
+    algorithm: &Algorithm,
+    usage: migration::Usage,
+) -> String {
+    let evaluation = policy::evaluate(profile, algorithm, usage);
+    let coverage = policy::Coverage::of(algorithm);
+    let mut out = String::from(
+        "HORIZON-PQ policy check\n\
+         Mode: offline advisory evaluation (HORIZON-PQ experimental internal policy)\n\n",
+    );
+    let _ = writeln!(out, "Policy: {}", profile.id());
+    let _ = writeln!(out, "Algorithm: {}", algorithm.id);
+    let _ = writeln!(out, "Usage: {} (operator-declared)", usage.label());
+    out.push_str("Evidence: operator-declared identifier; no evidence of actual use\n");
+    let _ = writeln!(out, "Quantum classification: {}", algorithm.quantum.label());
+    let purpose = match (usage, evaluation.purpose) {
+        (migration::Usage::Unknown, _) => "unknown",
+        (_, Some(purpose)) => purpose.label(),
+        (_, None) => "none (incompatible)",
+    };
+    let _ = writeln!(out, "Purpose: {purpose}");
+    let _ = writeln!(out, "Outcome: {}", evaluation.outcome.label());
+    let _ = writeln!(out, "Rule: {}", evaluation.rule.label());
+    out.push_str("Rationale:\n");
+    write_indented(&mut out, "  ", evaluation.rule.rationale());
+    let _ = writeln!(out, "Implementation coverage: {}", coverage.description());
+    let _ = writeln!(
+        out,
+        "Provider runtime status: {}",
+        coverage.provider_status()
+    );
+    out.push('\n');
+    out.push_str(POLICY_LIMITATIONS);
+    out
+}
+
+/// The operator-declared context of a `policy scan`.
+struct PolicyContext {
+    profile: policy::Profile,
+    usage: migration::Usage,
+    /// True when `--usage` was given.
+    declared: bool,
+}
+
+fn render_policy_report(report: &Report, context: &PolicyContext) -> String {
+    let mut out = String::from(
+        "HORIZON-PQ policy analysis (directory)\n\
+         Mode: offline read-only static text scan with an advisory internal policy\n",
+    );
+    let status = if report.is_complete() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let _ = writeln!(out, "Scan status: {status}");
+    write_summary(&mut out, report);
+    let _ = writeln!(out, "Policy: {}", context.profile.id());
+    if context.declared {
+        let _ = writeln!(
+            out,
+            "Usage: {} (operator-declared, shared by all findings)",
+            context.usage.label()
+        );
+    } else {
+        out.push_str("Usage: unknown (default; not inferred from files)\n");
+    }
+    out.push_str("Evidence: textual-match (unconfirmed)\n");
+
+    let evaluations: Vec<policy::Evaluation> = report
+        .findings
+        .iter()
+        .map(|finding| policy::evaluate(context.profile, finding.algorithm, context.usage))
+        .collect();
+
+    out.push_str("\nFindings by policy outcome:\n");
+    for outcome in policy::Outcome::ALL {
+        let count = evaluations.iter().filter(|e| e.outcome == outcome).count();
+        let _ = writeln!(out, "  {:<20}{count}", outcome.label());
+    }
+
+    out.push_str("\nFindings:\n");
+    if report.findings.is_empty() {
+        out.push_str("  (none)\n");
+        out.push_str(POLICY_ZERO_FINDINGS);
+    } else {
+        let [outcome, rule, algorithm, coverage, location] =
+            ["OUTCOME", "RULE", "ALGORITHM", "COVERAGE", "LOCATION"];
+        let _ = writeln!(
+            out,
+            "  {outcome:<20}{rule:<6}{algorithm:<13}{coverage:<12}{location}"
+        );
+        for (finding, evaluation) in report.findings.iter().zip(&evaluations) {
+            let _ = writeln!(
+                out,
+                "  {:<20}{:<6}{:<13}{:<12}{}:{}",
+                evaluation.outcome.label(),
+                evaluation.rule.label(),
+                finding.algorithm.id,
+                policy::Coverage::of(finding.algorithm).short(),
+                display_path(&finding.path),
+                finding.line,
+            );
+        }
+    }
+    write_errors(&mut out, report);
+
+    out.push('\n');
+    out.push_str(POLICY_NOTES);
+    out.push('\n');
+    out.push_str(POLICY_LIMITATIONS);
     out
 }
 

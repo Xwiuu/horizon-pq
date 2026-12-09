@@ -27,7 +27,7 @@ negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk`, `migrate`, `radar`, `lab`, `kem` and `sig` commands.
+  `registry`, `scan`, `risk`, `migrate`, `policy`, `radar`, `lab`, `kem`, `sig` and `secure` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -47,6 +47,13 @@ negotiation inspector and a TLS experiment laboratory:
   scenario. Not a migration plan, automated migration, certification or
   security guarantee; candidates are not drop-in replacements. See
   [docs/MIGRATION.md](docs/MIGRATION.md).
+- `horizon-pq policy list|show|check|scan`: offline, deterministic, explainable
+  **advisory** evaluation of an algorithm and a declared usage against three
+  HORIZON-PQ experimental internal policy profiles. Policy permission,
+  purpose compatibility, quantum classification, implementation coverage and
+  provider status are reported separately. Not enforcement, certification,
+  a compliance judgment or a security guarantee; the profiles are not NIST,
+  CNSA, government or regulatory profiles. See [docs/POLICY.md](docs/POLICY.md).
 - `horizon-pq radar probe`: an **active** probe that performs one verified
   TLS 1.3 handshake with one endpoint through the local OpenSSL executable
   and reports whether the negotiated key agreement group is classical,
@@ -92,10 +99,10 @@ negotiation inspector and a TLS experiment laboratory:
 - `kem`, `sig` and `secure` run `openssl` subprocesses, are offline, and write only new
   private output directories you name (`sig verify` writes nothing).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
-  command that reaches other hosts, and `registry`, `scan`, `risk` and
-  `migrate` are offline. The only other files written are the ephemeral certificates and key of
+  command that reaches other hosts, and `registry`, `scan`, `risk`,
+  `migrate` and `policy` are offline. The only other files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
-  `scan`, `risk scan` and `migrate analyze` read local files and directories (read-only) below
+  `scan`, `risk scan`, `migrate analyze` and `policy scan` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
   `--ca-file` and its own configuration and trust store.
 
@@ -140,6 +147,9 @@ cargo test --locked
 ./target/release/horizon-pq migrate assess RSA --usage key-establishment
 ./target/release/horizon-pq migrate analyze path/to/source --usage signature
 ./target/release/horizon-pq migrate --help
+./target/release/horizon-pq policy check pq-transition RSA --usage key-establishment
+./target/release/horizon-pq policy scan pq-preferred path/to/source
+./target/release/horizon-pq policy --help
 ./target/release/horizon-pq radar probe localhost --port 48443 --ca-file ca.pem
 ./target/release/horizon-pq radar --help
 ./target/release/horizon-pq lab compare --scenario baseline --runs 3
@@ -162,6 +172,10 @@ cargo test --locked
 | `horizon-pq migrate assess <ALGORITHM> --usage <USAGE> [HNDL]` | migration guidance on stdout | 0, whatever the outcome |
 | `horizon-pq migrate analyze <DIRECTORY> [--usage <USAGE>] [HNDL]` | directory guidance on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq migrate --help` | migrate help on stdout | 0 |
+| `horizon-pq policy list\|show <PROFILE>` | profiles or one profile's rules on stdout | 0 |
+| `horizon-pq policy check <PROFILE> <ALGORITHM> --usage <USAGE>` | advisory evaluation on stdout | 0, whatever the outcome |
+| `horizon-pq policy scan <PROFILE> <DIRECTORY> [--usage <USAGE>]` | directory evaluation on stdout | 0 (complete) or 1 (incomplete) |
+| `horizon-pq policy --help` | policy help on stdout | 0 |
 | `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
 | `horizon-pq radar --help` | radar help on stdout | 0 |
 | `radar probe` provider, connection, verification, limit or evidence failure | error on stderr | 1 |
@@ -174,11 +188,11 @@ cargo test --locked
 | `sig` provider, filesystem, input or artifact failure | error on stderr | 1 |
 | `horizon-pq secure encrypt\|decrypt ...` | report on stdout, file in a new directory | 0 |
 | `secure` provider, filesystem, certificate, profile, decryption or publication failure | error on stderr | 1 |
-| unknown algorithm identifier | error on stderr | 2 |
-| `scan`, `risk scan` or `migrate analyze` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
-| `scan`, `risk scan` or `migrate analyze` directory cannot be accessed or read | error on stderr | 1 |
+| unknown algorithm identifier or `policy` profile | error on stderr | 2 |
+| `scan`, `risk scan`, `migrate analyze` or `policy scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
+| `scan`, `risk scan`, `migrate analyze` or `policy scan` directory cannot be accessed or read | error on stderr | 1 |
 | missing, duplicate or invalid `risk` scenario option | error and usage on stderr | 2 |
-| missing, duplicate or invalid `migrate` option, or incomplete HNDL scenario | error and usage on stderr | 2 |
+| missing, duplicate or invalid `migrate` or `policy` option, or incomplete HNDL scenario | error and usage on stderr | 2 |
 | any other, missing or additional argument | error and usage on stderr | 2 |
 | stdout cannot be written | nothing | 1 |
 
@@ -224,6 +238,14 @@ unknown usage asks for confirmation. The optional HNDL scenario (all four of
 migration outcome. A directory with zero findings is not reported as
 migration-complete or quantum-safe. See [docs/MIGRATION.md](docs/MIGRATION.md).
 
+`policy` evaluates an algorithm and a **declared** usage against the profiles
+`compatibility`, `pq-transition` and `pq-preferred` by ordered rules and
+reports `PERMITTED`, `RESTRICTED`, `DENIED`, `CONTEXT_REQUIRED` or
+`INCOMPATIBLE_USAGE`. `RESTRICTED` is not permission, `CONTEXT_REQUIRED` is
+never a positive verdict, and a directory with zero findings is not reported
+as compliant or secure. It never runs OpenSSL and changes no other command.
+See [docs/POLICY.md](docs/POLICY.md).
+
 `radar probe` connects to the host and port you name; probe only endpoints
 you are authorized to connect to. It needs OpenSSL 3.5.0 or later at run
 time (verified with 4.0.3 on Fedora 45) and trusts the `openssl` executable
@@ -252,6 +274,8 @@ provider requirement and connects to nothing outside your host. See
   contract, trust and limits.
 - [docs/MIGRATION.md](docs/MIGRATION.md): migration analysis model, rules,
   candidate limits, sources and limitations.
+- [docs/POLICY.md](docs/POLICY.md): advisory policy profiles, rule matrix,
+  outcomes, coverage and limitations.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
   and sources.
 - [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and

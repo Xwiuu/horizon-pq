@@ -215,13 +215,17 @@ timeout or publication failure (including a stdout write failure); 2 usage.
 
 ## What successful decryption proves
 
-- **Confidentiality** of the content from anyone without the private key
-  (assuming the provider is correct).
-- **Integrity**: the content was not modified after encryption to this
-  recipient (AES-256-GCM tag verified by the provider).
-- **No sender authentication.** Anyone holding the recipient certificate can
-  create a valid envelope. Decryption is not a signature verification and does
-  not identify the sender. `sig` is separate and is not integrated.
+- **Envelope integrity under assumptions.** AEAD tag verification shows that
+  the envelope was not modified since it was created for this recipient key.
+  Confidentiality and integrity are intended properties of the approved
+  construction under the documented cryptographic, recipient-key and provider
+  assumptions; they are not guarantees of this tool.
+- **Not proof of exclusive access.** Success does not prove that nobody else
+  obtained the plaintext or the private key.
+- **No sender authentication.** Authentication of the envelope is not sender
+  identity: anyone holding the recipient certificate can create a valid
+  envelope. Decryption is not a signature verification and does not identify
+  the sender. `sig` is separate and is not integrated.
 - **No recipient trust.** The certificate is not validated; see above.
 - **No forward secrecy.** A later compromise of the private key exposes every
   envelope encrypted to that certificate.
