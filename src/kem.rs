@@ -18,7 +18,7 @@ use crate::{escape, registry};
 /// Largest input key or ciphertext file accepted.
 const INPUT_LIMIT: u64 = 16_384;
 /// Bytes read from a public key file to check its PEM header.
-const HEADER_READ: u64 = 64;
+pub(crate) const HEADER_READ: u64 = 64;
 const SECRET_SIZE: u64 = 32;
 const SUPPORTED: &str = "ML-KEM-512, ML-KEM-768, ML-KEM-1024";
 
@@ -112,11 +112,15 @@ pub fn parse(args: &[OsString]) -> Result<Command, String> {
     }
 }
 
-fn unexpected(arg: &OsStr) -> String {
+pub(crate) fn unexpected(arg: &OsStr) -> String {
     format!("error: unexpected argument '{}'", escape(arg.as_bytes()))
 }
 
-fn take(values: &mut [Option<OsString>], index: usize, name: &str) -> Result<OsString, String> {
+pub(crate) fn take(
+    values: &mut [Option<OsString>],
+    index: usize,
+    name: &str,
+) -> Result<OsString, String> {
     values[index]
         .take()
         .ok_or_else(|| format!("error: missing option '{name}'"))
@@ -124,7 +128,7 @@ fn take(values: &mut [Option<OsString>], index: usize, name: &str) -> Result<OsS
 
 /// Splits arguments into the optional positional and the value of each named
 /// option. Each option takes the next element, whatever it looks like.
-fn scan(
+pub(crate) fn scan(
     args: &[OsString],
     names: &[&str],
     positional: bool,
@@ -197,24 +201,24 @@ pub fn run(command: &Command) -> Result<String, String> {
     result.map_err(|message| format!("error: {message}\n"))
 }
 
-fn shown(path: &Path) -> String {
+pub(crate) fn shown(path: &Path) -> String {
     escape(path.as_os_str().as_bytes())
 }
 
-fn absolute(arg: &OsStr) -> Result<PathBuf, String> {
+pub(crate) fn absolute(arg: &OsStr) -> Result<PathBuf, String> {
     let cwd =
         env::current_dir().map_err(|_| "cannot determine the current directory".to_owned())?;
     Ok(cwd.join(arg))
 }
 
 /// A validated input file; its contents are not held.
-struct Input {
-    path: PathBuf,
-    size: u64,
-    file: File,
+pub(crate) struct Input {
+    pub(crate) path: PathBuf,
+    pub(crate) size: u64,
+    pub(crate) file: File,
 }
 
-fn check_input(arg: &OsStr, label: &str) -> Result<Input, String> {
+pub(crate) fn check_input(arg: &OsStr, label: &str, limit: u64) -> Result<Input, String> {
     let path = absolute(arg)?;
     let name = shown(&path);
     let metadata =
@@ -225,8 +229,8 @@ fn check_input(arg: &OsStr, label: &str) -> Result<Input, String> {
     if !metadata.is_file() {
         return Err(format!("{label} '{name}' is not a regular file"));
     }
-    if metadata.len() > INPUT_LIMIT {
-        return Err(format!("{label} '{name}' exceeds {INPUT_LIMIT} bytes"));
+    if metadata.len() > limit {
+        return Err(format!("{label} '{name}' exceeds {limit} bytes"));
     }
     let file = File::open(&path).map_err(|_| format!("cannot read {label} '{name}'"))?;
     Ok(Input {
@@ -238,7 +242,7 @@ fn check_input(arg: &OsStr, label: &str) -> Result<Input, String> {
 
 /// The output directory must not exist (even as a dangling symlink) and its
 /// parent must be an existing directory.
-fn check_out_dir(arg: &OsStr) -> Result<PathBuf, String> {
+pub(crate) fn check_out_dir(arg: &OsStr) -> Result<PathBuf, String> {
     let path = absolute(arg)?;
     let name = shown(&path);
     if fs::symlink_metadata(&path).is_ok() {
@@ -255,24 +259,13 @@ fn check_out_dir(arg: &OsStr) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-struct Provider {
-    path: PathBuf,
-    version: String,
+pub(crate) struct Provider {
+    pub(crate) path: PathBuf,
+    pub(crate) version: String,
 }
 
-fn call(path: &Path, args: &[&OsStr], step: &str) -> Result<radar::Finished, String> {
-    let args: Vec<OsString> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let finished =
-        radar::run_bounded(path, &args, radar::DEADLINE).map_err(|failure| match failure {
-            Failure::Spawn => format!("cannot run KEM provider '{}'", shown(path)),
-            Failure::Deadline => format!(
-                "provider did not finish within {} seconds and was terminated: {step}",
-                radar::DEADLINE.as_secs()
-            ),
-            Failure::OutputLimit => {
-                format!("provider output exceeded {OUTPUT_LIMIT} bytes and was terminated: {step}")
-            }
-        })?;
+pub(crate) fn call(path: &Path, args: &[&OsStr], step: &str) -> Result<radar::Finished, String> {
+    let finished = call_any(path, args, step)?;
     if finished.status.success() {
         Ok(finished)
     } else {
@@ -280,7 +273,27 @@ fn call(path: &Path, args: &[&OsStr], step: &str) -> Result<radar::Finished, Str
     }
 }
 
-fn open_provider() -> Result<Provider, String> {
+/// Runs the provider and returns whatever it finished with, whatever its exit
+/// status; only a spawn failure, a timeout or an output overflow is an error.
+pub(crate) fn call_any(
+    path: &Path,
+    args: &[&OsStr],
+    step: &str,
+) -> Result<radar::Finished, String> {
+    let args: Vec<OsString> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    radar::run_bounded(path, &args, radar::DEADLINE).map_err(|failure| match failure {
+        Failure::Spawn => format!("cannot run KEM provider '{}'", shown(path)),
+        Failure::Deadline => format!(
+            "provider did not finish within {} seconds and was terminated: {step}",
+            radar::DEADLINE.as_secs()
+        ),
+        Failure::OutputLimit => {
+            format!("provider output exceeded {OUTPUT_LIMIT} bytes and was terminated: {step}")
+        }
+    })
+}
+
+pub(crate) fn open_provider() -> Result<Provider, String> {
     let search = env::var_os("PATH").unwrap_or_default();
     let path = radar::resolve_provider(&search)
         .ok_or("KEM provider not found: no 'openssl' executable on PATH")?;
@@ -306,9 +319,9 @@ fn key_set(provider: &Provider, args: &[&OsStr]) -> Result<Option<Set>, String> 
 }
 
 /// A newly created output directory and the files created inside it.
-struct Workspace {
-    dir: PathBuf,
-    created: Vec<&'static str>,
+pub(crate) struct Workspace {
+    pub(crate) dir: PathBuf,
+    pub(crate) created: Vec<&'static str>,
 }
 
 impl Workspace {
@@ -337,7 +350,7 @@ impl Workspace {
     }
 
     /// Cleans up after a failure; a cleanup that cannot finish is reported.
-    fn failed(&self, mut message: String) -> String {
+    pub(crate) fn failed(&self, mut message: String) -> String {
         if !self.cleanup() {
             message.push_str(&format!(
                 "\nerror: incomplete output left at '{}'",
@@ -349,7 +362,7 @@ impl Workspace {
 
     /// The directory mode must be exactly 0700, at creation and again after
     /// the last provider call.
-    fn verify_private(&self) -> Result<(), String> {
+    pub(crate) fn verify_private(&self) -> Result<(), String> {
         let exact = fs::metadata(&self.dir)
             .is_ok_and(|metadata| metadata.permissions().mode() & 0o777 == 0o700);
         if exact {
@@ -364,7 +377,7 @@ impl Workspace {
 
     /// Creates an empty file readable only by the owner before the provider
     /// writes any secret into it.
-    fn precreate(&mut self, name: &'static str) -> Result<PathBuf, String> {
+    pub(crate) fn precreate(&mut self, name: &'static str) -> Result<PathBuf, String> {
         let path = self.dir.join(name);
         OpenOptions::new()
             .write(true)
@@ -387,7 +400,7 @@ impl Workspace {
     }
 
     /// Size of a produced artifact: a non-empty regular file with mode 0600.
-    fn artifact(&self, name: &str) -> Result<u64, String> {
+    pub(crate) fn artifact(&self, name: &str) -> Result<u64, String> {
         let invalid = || format!("provider produced an invalid {name}");
         let metadata = fs::symlink_metadata(self.dir.join(name)).map_err(|_| invalid())?;
         let private = metadata.permissions().mode() & 0o777 == 0o600;
@@ -398,7 +411,7 @@ impl Workspace {
         }
     }
 
-    fn artifact_of_size(&self, name: &str, size: u64) -> Result<u64, String> {
+    pub(crate) fn artifact_of_size(&self, name: &str, size: u64) -> Result<u64, String> {
         if self.artifact(name)? == size {
             Ok(size)
         } else {
@@ -409,7 +422,7 @@ impl Workspace {
 
 /// Creates the workspace and runs `body`; any failure removes what this
 /// operation created.
-fn within(
+pub(crate) fn within(
     dir: PathBuf,
     body: impl FnOnce(&mut Workspace) -> Result<String, String>,
 ) -> Result<String, String> {
@@ -417,7 +430,7 @@ fn within(
     body(&mut workspace).map_err(|message| workspace.failed(message))
 }
 
-fn p(path: &Path) -> &OsStr {
+pub(crate) fn p(path: &Path) -> &OsStr {
     path.as_os_str()
 }
 
@@ -494,7 +507,7 @@ fn keygen(set: Set, out_dir: &OsStr) -> Result<String, String> {
 }
 
 fn encaps(public_key: &OsStr, out_dir: &OsStr) -> Result<String, String> {
-    let mut input = check_input(public_key, "public key")?;
+    let mut input = check_input(public_key, "public key", INPUT_LIMIT)?;
     let mut head = Vec::new();
     // A failed read leaves `head` short, which the header check rejects.
     let _ = (&mut input.file).take(HEADER_READ).read_to_end(&mut head);
@@ -563,8 +576,8 @@ fn encaps(public_key: &OsStr, out_dir: &OsStr) -> Result<String, String> {
 
 fn decaps(private_key: &OsStr, ciphertext: &OsStr, out_dir: &OsStr) -> Result<String, String> {
     // The private key is validated by the provider only; Rust never reads it.
-    let private = check_input(private_key, "private key")?;
-    let ct = check_input(ciphertext, "ciphertext")?;
+    let private = check_input(private_key, "private key", INPUT_LIMIT)?;
+    let ct = check_input(ciphertext, "ciphertext", INPUT_LIMIT)?;
     let out = check_out_dir(out_dir)?;
     let provider = open_provider()?;
     let set = key_set(

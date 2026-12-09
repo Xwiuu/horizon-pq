@@ -5,6 +5,7 @@ mod migration;
 mod radar;
 mod registry;
 mod risk;
+mod signature;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -68,6 +69,18 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " sig --help\n",
+            "       ",
+            name!(),
+            " sig keygen <ALGORITHM> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " sig verify --public-key <FILE> --input <FILE> --signature <FILE>\n",
         )
     };
 }
@@ -162,6 +175,25 @@ macro_rules! kem_usage {
     };
 }
 
+macro_rules! sig_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " sig --help\n",
+            "       ",
+            name!(),
+            " sig keygen <ALGORITHM> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " sig verify --public-key <FILE> --input <FILE> --signature <FILE>\n",
+        )
+    };
+}
+
 macro_rules! registry_usage {
     () => {
         concat!(
@@ -194,6 +226,7 @@ const HELP: &str = concat!(
     "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
     "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
     "  kem        Run experimental ML-KEM key operations through OpenSSL\n",
+    "  sig        Run experimental ML-DSA signing and verification through OpenSSL\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -393,6 +426,39 @@ const KEM_HELP: &str = concat!(
     "     filesystem failure or invalid artifact\n",
     "  2  Usage error\n",
 );
+const SIG_USAGE: &str = sig_usage!();
+const SIG_HELP: &str = concat!(
+    "Generate ML-DSA keys, sign a file and verify a signature through the OpenSSL\n",
+    "provider found on PATH (OpenSSL 3.5.0 or later). HORIZON-PQ implements no\n",
+    "cryptography. Experimental: not qualified for production cryptographic\n",
+    "protection. Offline.\n",
+    "\n",
+    sig_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  ALGORITHM              ML-DSA-44, ML-DSA-65 or ML-DSA-87 (case-insensitive)\n",
+    "  --out-dir <DIRECTORY>  New directory to create with mode 0700; it must not\n",
+    "                         exist and its parent must exist\n",
+    "  --public-key <FILE>    ML-DSA public key, PEM SubjectPublicKeyInfo\n",
+    "  --private-key <FILE>   ML-DSA private key, unencrypted PKCS#8 PEM\n",
+    "  --input <FILE>         File to sign or verify, at most 16777216 bytes\n",
+    "  --signature <FILE>     Raw signature produced by sign\n",
+    "\n",
+    "Signing mode: pure ML-DSA over the exact file bytes, empty context string,\n",
+    "hedged (randomized), so repeated signatures of one file differ.\n",
+    "\n",
+    "Output files, mode 0600:\n",
+    "  keygen   private.pem, public.pem\n",
+    "  sign     signature.bin\n",
+    "  verify   none\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Operation completed, or the signature is VALID\n",
+    "  1  Provider missing or unsupported, provider failure, timeout, output limit,\n",
+    "     filesystem failure or invalid artifact\n",
+    "  2  Usage error\n",
+    "  3  Signature INVALID\n",
+);
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -416,6 +482,9 @@ fn main() -> ExitCode {
         }
         if first == "kem" {
             return finish(kem(rest));
+        }
+        if first == "sig" {
+            return finish(sig(rest));
         }
     }
     match run(&args) {
@@ -1534,6 +1603,21 @@ fn kem(args: &[OsString]) -> Outcome {
             Err(message) => Outcome::error(1, message),
         },
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{KEM_USAGE}")),
+    }
+}
+
+fn sig(args: &[OsString]) -> Outcome {
+    match signature::parse(args) {
+        Ok(signature::Command::Help) => Outcome::success(SIG_HELP.to_owned()),
+        Ok(command) => match signature::run(&command) {
+            Ok(report) => Outcome {
+                stdout: report.text,
+                stderr: String::new(),
+                code: if report.invalid { 3 } else { 0 },
+            },
+            Err(message) => Outcome::error(1, message),
+        },
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{SIG_USAGE}")),
     }
 }
 
