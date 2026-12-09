@@ -178,14 +178,14 @@ fn openssl(args: &[&str]) {
 }
 
 const LIMITATIONS_DECAPS_ONLY: &str = "\
-  ML-KEM decapsulation uses implicit rejection: a modified ciphertext or a
+\x20 ML-KEM decapsulation uses implicit rejection: a modified ciphertext or a
   different private key yields a different shared secret without an error.
   Completion does not prove ciphertext authenticity, recipient identity or
   agreement with the sender.
 ";
 
 const LIMITATIONS_COMMON: &str = "\
-  No authentication, key confirmation or authenticated key exchange is
+\x20 No authentication, key confirmation or authenticated key exchange is
   performed; compare secrets out of band only by an agreed protocol.
   The private key is stored unencrypted; file permissions alone do not
   provide comprehensive key protection. Files are not securely erased.
@@ -1018,7 +1018,7 @@ fn unreadable_input_files_are_rejected() {
     let out = tmp.join("out");
     let locked = tmp.join("locked.pem");
     fs::copy(&keys.public, &locked).expect("copy");
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0)).expect("chmod");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
     if File::open(&locked).is_ok() {
         return; // running as a user that ignores permissions (root)
     }

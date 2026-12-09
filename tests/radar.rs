@@ -72,6 +72,7 @@ Commands:
   migrate    Explain post-quantum migration guidance for algorithms
   radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
   lab        Compare TLS 1.3 key agreement experiments on local loopback
+  kem        Run experimental ML-KEM key operations through OpenSSL
 
 Options:
   --help     Print help and exit
