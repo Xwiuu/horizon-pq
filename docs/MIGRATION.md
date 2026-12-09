@@ -112,15 +112,16 @@ by unit tests.
 
 Candidates are investigation paths, taken from registry entries:
 
-- **SIGNATURE**: ML-DSA (FIPS 204) and SLH-DSA (FIPS 205). Never ML-KEM.
+- **SIGNATURE**: ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87; FIPS 204) as post-quantum digital signatures and SLH-DSA (FIPS 205) as stateless hash-based digital signatures. Never ML-KEM.
 - **KEY-AGREEMENT**: ML-KEM (FIPS 203) in a KEM-based design. Only if TLS 1.3
   key exchange is confirmed, the hybrid groups of RFC 10024
   (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) as a
   protocol-specific path. A KEM has no Diffie-Hellman interface, so protocol
   changes are needed (NIST SP 800-227).
 - **KEY-TRANSPORT**: ML-KEM in a redesigned key-establishment step: key
-  transport encrypts a chosen key, a KEM produces a shared secret
-  (NIST SP 800-227). An architectural change, not a substitution.
+  transport encrypts a chosen key; with a KEM, encapsulation produces the
+  shared secret key (NIST SP 800-227 notes that a KEM may be viewed as key
+  agreement or key transport). An architectural change, not a substitution.
 - **PUBLIC-KEY-ENCRYPTION**: ML-KEM combined with symmetric authenticated
   encryption (KEM-DEM, NIST SP 800-227, Sec. 5.2.1). A KEM is not a
   public-key encryption scheme.
@@ -213,11 +214,11 @@ write files.
 | Source | Use |
 |---|---|
 | NIST FIPS 203 (ML-KEM), <https://csrc.nist.gov/pubs/fips/203/final> | Final, 2024-08-13; its errata page lists potential updates |
-| NIST FIPS 204 (ML-DSA), <https://csrc.nist.gov/pubs/fips/204/final> | Final, 2024-08-13; minor issues in the errata spreadsheet |
-| NIST FIPS 205 (SLH-DSA), <https://csrc.nist.gov/pubs/fips/205/final> | Final, 2024-08-13 |
+| NIST FIPS 204 (ML-DSA), <https://csrc.nist.gov/pubs/fips/204/final> | Final, 2024-08-13; minor issues in the errata spreadsheet; names ML-DSA-44, ML-DSA-65 and ML-DSA-87 (also checked in the NIST PDF, nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf) |
+| NIST FIPS 205 (SLH-DSA), <https://csrc.nist.gov/pubs/fips/205/final> | Final, 2024-08-13 (also checked in the NIST PDF, nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
 | NIST IR 8547, <https://csrc.nist.gov/pubs/ir/8547/final> | Final, October 2026. Sec. 3: signatures are not vulnerable to HNDL, but transitioning to post-quantum signatures is also urgent. Sec. 2.1.3 and 4.1.3: symmetric primitives of at least 128-bit security |
 | NIST SP 800-227, <https://csrc.nist.gov/pubs/sp/800/227/final> | Final, September 2025: KEMs versus key agreement; KEM-DEM (Sec. 5.2.1) |
-| CISA/NSA/NIST Quantum-Readiness factsheet, <https://www.cisa.gov/resources-tools/resources/quantum-readiness-migration-post-quantum-cryptography> | 2023-08-21 planning guidance (inventory, roadmap); not a standard |
+| CISA/NSA/NIST Quantum-Readiness factsheet, <https://www.cisa.gov/resources-tools/resources/quantum-readiness-migration-post-quantum-cryptography> | Factsheet dated August 17, 2023 (announced 2023-08-21): planning guidance (inventory, roadmap); not a standard |
 | RFC 10024, <https://www.rfc-editor.org/rfc/rfc10024> | Standards Track, August 2026: `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` for TLS 1.3 |
 
 NIST IR 8547 Sec. 4.1 tables mark quantum-vulnerable public-key algorithms
