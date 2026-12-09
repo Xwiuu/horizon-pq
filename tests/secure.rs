@@ -23,8 +23,9 @@ const SECURE_HELP: &str = "\
 Encrypt a file to one recipient certificate and decrypt it with the private key,
 as one fixed CMS profile (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo,
 HKDF-SHA256, AES-256 key wrap, AES-256-GCM) through the OpenSSL provider found
-on PATH (OpenSSL 3.5.0 or later). HORIZON-PQ implements no cryptography.
-Experimental: not qualified for production cryptographic protection. Offline.
+on PATH: OpenSSL 3.6.0 or later (verified with 4.0.3). HORIZON-PQ implements
+no cryptography. Experimental: not qualified for production cryptographic
+protection. Offline.
 
 Usage: horizon-pq secure --help
        horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
@@ -1795,6 +1796,58 @@ fn the_provider_diagnostics_are_shared_and_not_kem_specific() {
         assert_failure(
             &hpq_with_path(&fake("echo 'OpenSSL 3.4.9 1 Jan 2025'").0, &args),
             "unsupported OpenSSL provider: OpenSSL 3.5.0 or later is required",
+        );
+    }
+}
+
+// ------------------------------------------------- amendment A1: 3.6 gate
+
+#[test]
+fn secure_requires_openssl_3_6_before_creating_anything() {
+    let w = world();
+    let input = w.file("in", b"data");
+    let envelope = w.envelope("e", b"data");
+    let out = w.tmp.join("out");
+    let message = "unsupported OpenSSL provider: OpenSSL 3.6.0 or later is required for secure";
+    for version in ["OpenSSL 3.5.4 30 Sep 2025", "OpenSSL 3.5.0 1 Jan 2025"] {
+        let provider = fake(&format!("echo '{version}'"));
+        assert_failure(
+            &hpq_with_path(&provider.0, &encrypt_args(&w.r.cert, &input, &out)),
+            message,
+        );
+        assert_nothing_left(&out);
+        assert_failure(
+            &hpq_with_path(
+                &provider.0,
+                &decrypt_args(&w.r.cert, &w.r.key, &envelope, &out),
+            ),
+            message,
+        );
+        assert_nothing_left(&out);
+    }
+    // 3.6.0 passes the version step: the next provider call is the one that fails.
+    let provider =
+        fake("case \"$1\" in version) echo 'OpenSSL 3.6.0 1 Jan 2026';; *) exit 3;; esac");
+    assert_failure(
+        &hpq_with_path(&provider.0, &encrypt_args(&w.r.cert, &input, &out)),
+        "provider operation failed: recipient public key extraction",
+    );
+    assert_nothing_left(&out);
+}
+
+#[test]
+fn kem_and_sig_still_accept_openssl_3_5() {
+    let tmp = TempDir::new();
+    let out = tmp.join("out");
+    let provider =
+        fake("case \"$1\" in version) echo 'OpenSSL 3.5.4 30 Sep 2025';; *) exit 3;; esac");
+    for args in [
+        vec!["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)],
+        vec!["sig", "keygen", "ML-DSA-65", "--out-dir", text(&out)],
+    ] {
+        assert_failure(
+            &hpq_with_path(&provider.0, &args),
+            "provider operation failed: key generation",
         );
     }
 }
