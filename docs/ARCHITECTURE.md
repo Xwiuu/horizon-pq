@@ -19,6 +19,9 @@ src/signature.rs    ML-DSA orchestration through OpenSSL (parsing, signing,
 src/secure.rs       CMS file encryption orchestration through OpenSSL (parsing,
                     strict envelope profile inspection, private staging and
                     publication; reuses the kem helpers)
+src/proof.rs        evidence bundles: manifest v1 writer and strict parser, bundle
+                    checks, private snapshots (reuses the kem, signature and
+                    secure helpers)
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/policy.rs       advisory policy rules G1-G3, C1-C3, T1-T4, Q1-Q5, outcomes,
                     static coverage and fixed texts (pure, unit tests)
@@ -29,6 +32,7 @@ tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
 tests/migration.rs  integration tests for migrate (synthetic fixtures)
 tests/policy.rs     integration tests for policy (synthetic fixtures)
+tests/proof.rs      integration tests for proof (real provider, fake provider)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 ```
@@ -39,7 +43,9 @@ provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
 depend on `registry.rs` and not on each other; `migration.rs` depends on
 `registry.rs` and on the usage type of `risk.rs`; `policy.rs` depends on
 `registry.rs` and on the `Usage` type and its compatibility function in
-`migration.rs`. `radar.rs` uses only the
+`migration.rs`. `proof.rs` uses the renderers and `scan_root` of `main.rs`, the
+provider, workspace and input helpers of `kem.rs`, the key checks of
+`signature.rs` and the bounded copy helpers of `secure.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks.
 
@@ -187,9 +193,25 @@ decrypt: arguments -> secure::parse -> input checks -> resolve openssl, version
          -> hard link to plaintext.bin -> remove staging -> stdout / exit code
 ```
 
+Data flow of `proof`:
+
+```text
+create: arguments -> proof::parse (scenario rules of migrate) -> out-dir check
+        -> scan_root once -> render_report / render_migrate_report /
+        render_policy_report from the same Report -> new 0700 directory
+        -> write reports -> openssl dgst -sha256 each -> manifest v1 -> stdout
+sign:   bundle check -> key check -> new 0700 directory -> copy 4 files
+        -> strict manifest parse -> sizes + digests on the copies
+        -> pkeyutl -sign (copied manifest) -> pkeyutl -verify -> stdout
+verify: bundle check -> public key check -> private snapshot of 5 files
+        -> pkeyutl -verify -> strict manifest parse -> sizes -> digests
+        -> remove snapshot -> stdout / stderr / exit code
+```
+
 There are no libraries, configuration files or persistent state. The only
-files written are the artifacts of `kem`, `sig` and `secure` (new private directories
-the user names; `sig verify` writes none) and the temporary laboratory
+files written are the artifacts of `kem`, `sig`, `secure` and `proof` (new private directories
+the user names; `sig verify` writes none; `proof verify` writes only a private
+temporary snapshot that it removes) and the temporary laboratory
 certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate` and `policy` are offline
 and start no subprocess; `scan`, `risk scan`, `migrate analyze` and `policy scan` only read files and
 directories below the directory they are given. Only `radar probe` and `lab
