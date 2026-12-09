@@ -1,8 +1,9 @@
 # HORIZON-PQ
 
 > **Status: experimental, pre-alpha.**
-> **The current version provides NO cryptographic protection.** It does not
-> encrypt, sign or protect anything. Do not use it to secure data, systems or
+> **The current version performs experimental ML-KEM operations through
+> OpenSSL and provides no production-qualified cryptographic protection.** It
+> does not encrypt or sign anything. Do not use it to secure data, systems or
 > communications.
 
 HORIZON-PQ is an open-source post-quantum security engineering project
@@ -26,7 +27,7 @@ negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk`, `migrate`, `radar` and `lab` commands.
+  `registry`, `scan`, `risk`, `migrate`, `radar`, `lab` and `kem` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -57,12 +58,20 @@ negotiation inspector and a TLS experiment laboratory:
   client on 127.0.0.1, through a relay that applies one fixed stream
   scenario. Its results say nothing about real networks or production
   compatibility. See [docs/LAB.md](docs/LAB.md).
+- `horizon-pq kem keygen|encaps|decaps`: experimental ML-KEM-512/768/1024
+  key generation, encapsulation and decapsulation through the local OpenSSL
+  executable (3.5.0 or later). New 0700 output directories, 0600 files, no
+  overwrite. Decapsulation uses implicit rejection and does not prove
+  agreement; there is no authentication or key confirmation, and private
+  keys are stored unencrypted. No FIPS validation is claimed. See
+  [docs/KEM.md](docs/KEM.md).
 - Unit tests for the registry data, the discovery engine, the risk rules,
   the radar parsers and the laboratory, and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- Only `radar probe` and `lab compare` run subprocesses (`openssl`) and use
-  sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
+- `kem` runs `openssl` subprocesses, is offline, and writes only new
+  private output directories you name.
+- Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk` and
   `migrate` are offline. The only files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
@@ -205,6 +214,8 @@ provider requirement and connects to nothing outside your host. See
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
 - [docs/DISCOVERY.md](docs/DISCOVERY.md): discovery engine, limits and
   limitations.
+- [docs/KEM.md](docs/KEM.md): ML-KEM operations, artifacts, implicit
+  rejection, trust assumptions and limitations.
 - [docs/LAB.md](docs/LAB.md): TLS experiment laboratory, scenarios,
   measurements and limitations.
 - [docs/RADAR.md](docs/RADAR.md): TLS 1.3 negotiation inspector, provider

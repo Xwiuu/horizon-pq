@@ -9,7 +9,7 @@ discovery findings and, optionally, the existing HNDL assessment.
 > not a migration plan, an automated migration, a certification, a compliance
 > judgment or a security guarantee. A declared usage and a textual finding are
 > not verified system-level evidence. Candidate algorithms are not drop-in
-> replacements. HORIZON-PQ provides no cryptographic protection.
+> replacements. HORIZON-PQ provides no production-qualified cryptographic protection.
 
 ## Commands
 

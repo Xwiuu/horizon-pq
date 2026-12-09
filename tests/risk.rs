@@ -50,6 +50,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq migrate <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
+       horizon-pq kem --help
+       horizon-pq kem keygen <ALGORITHM> --out-dir <DIRECTORY>
+       horizon-pq kem encaps --public-key <FILE> --out-dir <DIRECTORY>
+       horizon-pq kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -58,6 +62,7 @@ Commands:
   migrate    Explain post-quantum migration guidance for algorithms
   radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
   lab        Compare TLS 1.3 key agreement experiments on local loopback
+  kem        Run experimental ML-KEM key operations through OpenSSL
 
 Options:
   --help     Print help and exit
@@ -70,7 +75,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
@@ -107,7 +113,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
@@ -1133,7 +1140,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
