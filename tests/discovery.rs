@@ -43,6 +43,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq kem keygen <ALGORITHM> --out-dir <DIRECTORY>
        horizon-pq kem encaps --public-key <FILE> --out-dir <DIRECTORY>
        horizon-pq kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig --help
+       horizon-pq sig keygen <ALGORITHM> --out-dir <DIRECTORY>
+       horizon-pq sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig verify --public-key <FILE> --input <FILE> --signature <FILE>
 ";
 
 const LIMITATIONS: &str = "
