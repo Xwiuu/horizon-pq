@@ -78,7 +78,8 @@ negotiation inspector and a TLS experiment laboratory:
 - `horizon-pq secure encrypt|decrypt`: experimental authenticated file
   encryption to one recipient certificate as one fixed CMS profile
   (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo, HKDF-SHA256, AES-256 key
-  wrap, AES-256-GCM) through the local OpenSSL executable. The envelope is
+  wrap, AES-256-GCM) through the local OpenSSL executable (3.6.0 or later,
+  verified with 4.0.3). The envelope is
   checked against the profile before decryption, recovered plaintext is staged
   privately and published only after authentication succeeds, with no
   overwrite. It does not identify the sender, validate the recipient
