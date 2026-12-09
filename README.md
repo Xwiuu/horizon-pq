@@ -27,7 +27,7 @@ negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk`, `migrate`, `policy`, `radar`, `lab`, `kem`, `sig` and `secure` commands.
+  `registry`, `scan`, `risk`, `migrate`, `policy`, `radar`, `lab`, `kem`, `sig`, `secure` and `proof` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -92,12 +92,22 @@ negotiation inspector and a TLS experiment laboratory:
   overwrite. It does not identify the sender, validate the recipient
   certificate chain, trust or revocation, or provide forward secrecy. No FIPS
   validation is claimed. See [docs/SECURE_DATA.md](docs/SECURE_DATA.md).
+- `horizon-pq proof create|sign|verify`: experimental offline evidence bundles.
+  `create` scans once and writes the discovery, migration and policy reports
+  with a strict manifest that binds them by SHA-256; `sign` adds an ML-DSA
+  signature over the exact manifest bytes; `verify` checks the digests and the
+  signature against an operator-supplied public key, on private copies. SHA-256
+  and ML-DSA come from the local OpenSSL executable. Verification does not
+  establish the signer's identity, that the source tree is unchanged, or that a
+  migration is complete; it is not a security certificate. An incomplete scan
+  creates no bundle. See [docs/PROOF.md](docs/PROOF.md).
 - Unit tests for the registry data, the discovery engine, the risk rules,
   the radar parsers and the laboratory, and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- `kem`, `sig` and `secure` run `openssl` subprocesses, are offline, and write only new
-  private output directories you name (`sig verify` writes nothing).
+- `kem`, `sig`, `secure` and `proof` run `openssl` subprocesses, are offline, and write only new
+  private output directories you name (`sig verify` writes nothing; `proof verify` writes only a private
+  temporary snapshot that it removes).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk`,
   `migrate` and `policy` are offline. The only other files written are the ephemeral certificates and key of
@@ -188,6 +198,9 @@ cargo test --locked
 | `sig` provider, filesystem, input or artifact failure | error on stderr | 1 |
 | `horizon-pq secure encrypt\|decrypt ...` | report on stdout, file in a new directory | 0 |
 | `secure` provider, filesystem, certificate, profile, decryption or publication failure | error on stderr | 1 |
+| `horizon-pq proof create\|sign ...` | report on stdout, bundle in a new directory | 0 |
+| `horizon-pq proof verify ...` | verification report on stdout | 0 (all checks passed) |
+| `proof` provider, filesystem, incomplete scan, invalid bundle or failed verification | error on stderr | 1 |
 | unknown algorithm identifier or `policy` profile | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory cannot be accessed or read | error on stderr | 1 |
@@ -276,6 +289,8 @@ provider requirement and connects to nothing outside your host. See
   candidate limits, sources and limitations.
 - [docs/POLICY.md](docs/POLICY.md): advisory policy profiles, rule matrix,
   outcomes, coverage and limitations.
+- [docs/PROOF.md](docs/PROOF.md): migration evidence bundles, manifest v1,
+  signing and verification semantics and limits.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
   and sources.
 - [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and
