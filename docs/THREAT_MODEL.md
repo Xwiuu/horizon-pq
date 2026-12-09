@@ -30,6 +30,9 @@ ephemeral certificates and a throwaway key to a private temporary directory.
 Since HPQ-S07, `kem` (see [KEM.md](KEM.md)) runs the OpenSSL executable to
 generate ML-KEM keys, encapsulate and decapsulate, and writes private keys,
 ciphertexts and shared secrets into new directories the user names.
+Since HPQ-S08, `sig` (see [SIGNATURE.md](SIGNATURE.md)) does the same for
+ML-DSA: it generates keys and signatures into new directories the user
+names, and `sig verify` writes nothing.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -110,6 +113,9 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | `kem`: a non-ML-KEM key accepted (`pkeyutl -encap` also works with X25519 and RSA) | The provider type check (`pkey -text_pub` first line) is mandatory before encapsulation and decapsulation; a private key PEM in the public slot is rejected. |
 | `kem`: decapsulation completion mistaken for agreement | Implicit rejection is documented and tested; reports state `Agreement: NOT VERIFIED`; no authentication or key confirmation is claimed. |
 | `kem`: hostile input files or a hostile `PATH` provider | Symbolic links, special files and inputs over 16384 bytes are rejected; paths are absolute so none starts with `-`; calls are bounded (10 s, 262144 bytes). The `openssl` on `PATH` is trusted, and so is the parent directory (no concurrent hostile mutation). |
+| `sig`: a false VALID outcome | VALID needs provider exit code 0 and stdout exactly `Signature Verified Successfully` + newline after input and key-type checks; every other result is INVALID (exact failure contract) or exit 1; fake-provider tests cover wrong stdout, other exit codes, timeout and overflow. A hostile provider is out of scope. |
+| `sig`: a non-ML-DSA key accepted (`pkeyutl -sign -rawin` also works with Ed25519 and RSA) | The provider type check (`pkey -text_pub` first line) is mandatory before signing and verifying; a private PEM in the public slot is rejected by the PEM header check. |
+| `sig`: secrets or message contents in output | Reports show paths and sizes only; Rust never reads private keys, signatures or messages; provider stdout and stderr are never printed; all paths are escaped. |
 | Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
 | Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. Before HPQ-S03, root and `registry` diagnostics echoed arguments with only invalid UTF-8 replaced, so control characters in an argument reached stderr; they now use the same escaping as `scan` and `risk`, with regression tests. |
 | Symbolic link escape out of the scanned tree, or link loops | Symbolic links are never followed: a symbolic link given as the directory is rejected (checked with `lstat`, trailing slashes ignored), and links inside the tree are skipped without being opened. |
@@ -226,6 +232,21 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   ciphertext or wrong key.
 - **Application checks only**: key mathematics are validated by the provider.
 
+### Residual risks of `sig`
+
+- The residual risks of `kem` (descendant processes, unencrypted private
+  keys, best-effort cleanup, PATH and input trust, trusted provider and parent
+  directory) apply unchanged. A hostile provider can report any signature as
+  VALID.
+- **INVALID is coarse**: it means the provider's verification call did not
+  succeed for well-formed, type-checked inputs; a mathematically invalid
+  signature cannot be told from a failure inside that call.
+- **No identity**: a VALID signature binds nothing to a real-world signer;
+  there are no certificates, trust or revocation.
+- **Key type**: `pkeyutl -sign` also works with Ed25519 and RSA keys; the
+  provider type check is mandatory and tested.
+- **Hedged signing**: signatures of one message differ by design.
+
 ### Residual risks of `migrate`
 
 - **One shared usage**: `migrate analyze` applies one declared usage to every
@@ -243,8 +264,8 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
 - Provide confidentiality, integrity or authenticity for any data.
-- Implement cryptographic algorithms or protocols. (`kem` delegates ML-KEM
-  to OpenSSL, `radar` and `lab` delegate TLS and certificates; none of it is
+- Implement cryptographic algorithms or protocols. (`kem` and `sig` delegate
+  ML-KEM and ML-DSA to OpenSSL, `radar` and `lab` delegate TLS and certificates; none of it is
   production-qualified.)
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
