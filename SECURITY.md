@@ -3,8 +3,8 @@
 ## Project status
 
 HORIZON-PQ is **experimental, pre-alpha** software. The current version
-(`0.1.0`) performs experimental ML-KEM operations through OpenSSL
-(`horizon-pq kem`) and provides **no production-qualified cryptographic
+(`0.1.0`) performs experimental ML-KEM and ML-DSA operations through OpenSSL
+(`horizon-pq kem`, `horizon-pq sig`) and provides **no production-qualified cryptographic
 protection**; it must not be relied on to protect data, systems or communications. HORIZON-PQ has not
 been validated or certified under FIPS 140-3, FIPS 203, FIPS 204, FIPS 205 or
 any other standard or program, and it makes no compliance claims.
@@ -43,9 +43,9 @@ When reporting through the future channel, please include:
 In scope: defects in the code and documentation of this repository, including
 misleading security or compliance statements.
 
-Private keys written by `kem keygen` are unencrypted files protected only by
+Private keys written by `kem keygen` and `sig keygen` are unencrypted files protected only by
 file permissions, and shared secrets are not securely erased; see
-[docs/KEM.md](docs/KEM.md).
+[docs/KEM.md](docs/KEM.md) and [docs/SIGNATURE.md](docs/SIGNATURE.md).
 
 Out of scope: third-party software, and the security of systems that use this
 project, since the current version offers no protection.
