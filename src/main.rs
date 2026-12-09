@@ -273,7 +273,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 const MIGRATE_USAGE: &str = migrate_usage!();
@@ -313,7 +314,7 @@ Limitations:
   not drop-in replacements and need engineering review. Standardization of
   an algorithm does not validate any implementation. Declared usages and
   textual findings are not verified system-level evidence. HORIZON-PQ
-  provides no cryptographic protection.
+  provides no production-qualified cryptographic protection.
   Details: docs/MIGRATION.md
 ";
 const MIGRATE_ZERO_FINDINGS: &str = concat!(

@@ -75,7 +75,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
@@ -112,7 +113,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
@@ -1138,7 +1140,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 
