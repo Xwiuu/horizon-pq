@@ -37,7 +37,7 @@ impl Usage {
     }
 
     /// Whether a registry purpose is compatible with this declared usage.
-    fn is_compatible(self, purpose: Purpose) -> bool {
+    pub(crate) fn is_compatible(self, purpose: Purpose) -> bool {
         match self {
             Self::Signature => purpose == Purpose::DigitalSignature,
             Self::KeyEstablishment => matches!(
