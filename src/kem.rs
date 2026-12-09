@@ -282,7 +282,7 @@ pub(crate) fn call_any(
 ) -> Result<radar::Finished, String> {
     let args: Vec<OsString> = args.iter().map(|arg| (*arg).to_owned()).collect();
     radar::run_bounded(path, &args, radar::DEADLINE).map_err(|failure| match failure {
-        Failure::Spawn => format!("cannot run KEM provider '{}'", shown(path)),
+        Failure::Spawn => format!("cannot run OpenSSL provider '{}'", shown(path)),
         Failure::Deadline => format!(
             "provider did not finish within {} seconds and was terminated: {step}",
             radar::DEADLINE.as_secs()
@@ -296,10 +296,10 @@ pub(crate) fn call_any(
 pub(crate) fn open_provider() -> Result<Provider, String> {
     let search = env::var_os("PATH").unwrap_or_default();
     let path = radar::resolve_provider(&search)
-        .ok_or("KEM provider not found: no 'openssl' executable on PATH")?;
+        .ok_or("OpenSSL provider not found: no 'openssl' executable on PATH")?;
     let finished = call(&path, &[OsStr::new("version")], "version check")?;
     let line = radar::parse_version(&finished.stdout)
-        .ok_or("unsupported KEM provider: OpenSSL 3.5.0 or later is required")?;
+        .ok_or("unsupported OpenSSL provider: OpenSSL 3.5.0 or later is required")?;
     Ok(Provider {
         version: escape(line),
         path,
