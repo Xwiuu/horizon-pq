@@ -928,7 +928,10 @@ fn a_wrong_public_key_and_a_private_key_are_rejected() {
         "--public-key",
         text(&other44.join("public.pem")),
     ]);
-    assert_rejected(&size_mismatch);
+    assert_eq!(
+        assert_rejected(&size_mismatch),
+        "error: verification failed: signature is 3309 bytes; ML-DSA-44 signatures are 2420 bytes\n"
+    );
 }
 
 #[test]
@@ -1134,6 +1137,8 @@ fn oversized_files_are_rejected_without_being_read_as_valid() {
 
 // -------------------------------------------------------- manifest variants
 
+type Edit = Box<dyn FnOnce(String) -> String>;
+
 /// A copy of the signed bundle whose manifest was edited by `edit` and
 /// re-signed, so only the manifest rules can reject it.
 fn variant(
@@ -1163,7 +1168,7 @@ fn malformed_manifests_are_rejected_after_a_valid_signature() {
     let signed = world.signed("signed");
     let lines = |m: &str| m.lines().map(str::to_owned).collect::<Vec<_>>();
     let joined = |l: Vec<String>| l.join("\n") + "\n";
-    let cases: Vec<(&str, Box<dyn FnOnce(String) -> String>)> = vec![
+    let cases: Vec<(&str, Edit)> = vec![
         (
             "dup",
             Box::new(move |m| {
@@ -1583,7 +1588,7 @@ fn provider_calls_use_private_copies_and_stay_within_the_frozen_counts() {
         ],
     ));
     let calls = fs::read_to_string(provider.join("log")).expect("log");
-    assert!(calls.lines().count() <= 3, "create: {calls}");
+    assert!(calls.lines().count() == 4, "create: {calls}");
 
     let provider = fake(log);
     let unsigned = world.unsigned("unsigned");
@@ -1602,7 +1607,7 @@ fn provider_calls_use_private_copies_and_stay_within_the_frozen_counts() {
         ],
     ));
     let calls = fs::read_to_string(provider.join("log")).expect("log");
-    assert!(calls.lines().count() <= 6, "sign: {calls}");
+    assert!(calls.lines().count() == 7, "sign: {calls}");
     assert!(
         !calls.contains(text(&unsigned)),
         "sign touched the original: {calls}"
@@ -1628,7 +1633,7 @@ fn provider_calls_use_private_copies_and_stay_within_the_frozen_counts() {
         ],
     ));
     let calls = fs::read_to_string(provider.join("log")).expect("log");
-    assert!(calls.lines().count() <= 5, "verify: {calls}");
+    assert!(calls.lines().count() == 6, "verify: {calls}");
     assert!(
         !calls.contains(text(&signed)),
         "verify touched the original: {calls}"

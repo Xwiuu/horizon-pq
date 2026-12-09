@@ -96,6 +96,18 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " proof --help\n",
+            "       ",
+            name!(),
+            " proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]\n",
+            "       ",
+            name!(),
+            " proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " proof verify <BUNDLE> --public-key <FILE>\n",
         )
     };
 }
@@ -247,6 +259,25 @@ macro_rules! secure_usage {
     };
 }
 
+macro_rules! proof_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " proof --help\n",
+            "       ",
+            name!(),
+            " proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]\n",
+            "       ",
+            name!(),
+            " proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " proof verify <BUNDLE> --public-key <FILE>\n",
+        )
+    };
+}
+
 macro_rules! registry_usage {
     () => {
         concat!(
@@ -282,10 +313,51 @@ const HELP: &str = concat!(
     "  kem        Run experimental ML-KEM key operations through OpenSSL\n",
     "  sig        Run experimental ML-DSA signing and verification through OpenSSL\n",
     "  secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL\n",
+    "  proof      Create, sign and verify offline migration evidence bundles through OpenSSL\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
     "  --version  Print version and exit\n",
+);
+const PROOF_USAGE: &str = proof_usage!();
+const PROOF_HELP: &str = concat!(
+    "Create, sign and verify offline migration evidence bundles: the discovery,\n",
+    "migration and policy reports generated from one scan, a strict manifest that\n",
+    "binds them by SHA-256, and an ML-DSA signature over the exact manifest bytes.\n",
+    "SHA-256 and ML-DSA are provided by the OpenSSL provider found on PATH\n",
+    "(OpenSSL 3.5.0 or later); HORIZON-PQ implements no cryptography. Experimental:\n",
+    "not a security certificate, compliance evidence or proof of migration.\n",
+    "\n",
+    proof_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  DIRECTORY              Source directory scanned once (existing scan limits)\n",
+    "  --policy <PROFILE>     compatibility | pq-transition | pq-preferred\n",
+    "  --usage <USAGE>        signature | key-establishment | encryption | hashing |\n",
+    "                         unknown (one declared usage shared by every finding)\n",
+    "  HNDL options           All four or none, as for 'migrate analyze'\n",
+    "  --out-dir <DIRECTORY>  New directory to create with mode 0700; it must not\n",
+    "                         exist and its parent must exist (for sign, not inside\n",
+    "                         BUNDLE)\n",
+    "  BUNDLE                 Directory holding exactly the bundle files\n",
+    "  --private-key <FILE>   ML-DSA private key, unencrypted PKCS#8 PEM\n",
+    "  --public-key <FILE>    ML-DSA public key, PEM SubjectPublicKeyInfo\n",
+    "\n",
+    "Bundle files, mode 0600: discovery.txt, migration.txt, policy.txt, manifest.txt\n",
+    "(create) and manifest.sig (sign). An incomplete scan creates no bundle.\n",
+    "\n",
+    "A successful verification establishes only that the three reports match the\n",
+    "manifest digests and that the exact manifest bytes carry a valid ML-DSA\n",
+    "signature for the supplied public key:\n",
+    "  Signer identity: NOT ESTABLISHED\n",
+    "  Source tree state: NOT REVERIFIED\n",
+    "  Migration completeness: NOT PROVEN\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Bundle created or signed, or every verification check succeeded\n",
+    "  1  Provider missing or unsupported, provider failure, timeout, output limit,\n",
+    "     incomplete scan, filesystem failure, invalid bundle or failed verification\n",
+    "  2  Usage error, unknown profile, invalid DIRECTORY\n",
 );
 const REGISTRY_USAGE: &str = registry_usage!();
 const REGISTRY_HELP: &str = concat!(
@@ -627,6 +699,9 @@ fn main() -> ExitCode {
         }
         if first == "secure" {
             return finish(secure(rest));
+        }
+        if first == "proof" {
+            return finish(proof(rest));
         }
     }
     match run(&args) {
@@ -2072,6 +2147,14 @@ fn secure(args: &[OsString]) -> Outcome {
             Err(message) => Outcome::error(1, message),
         },
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{SECURE_USAGE}")),
+    }
+}
+
+fn proof(args: &[OsString]) -> Outcome {
+    match proof::parse(args) {
+        Ok(proof::Command::Help) => Outcome::success(PROOF_HELP.to_owned()),
+        Ok(command) => proof::run(&command),
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{PROOF_USAGE}")),
     }
 }
 
