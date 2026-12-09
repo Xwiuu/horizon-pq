@@ -12,6 +12,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
        horizon-pq migrate <COMMAND>
+       horizon-pq policy <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
        horizon-pq kem --help
@@ -31,6 +32,7 @@ Commands:
   scan       Find textual algorithm references in local source files
   risk       Assess HNDL migration-planning indicators for a scenario
   migrate    Explain post-quantum migration guidance for algorithms
+  policy     Evaluate algorithms against HORIZON-PQ experimental internal policies
   radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
   lab        Compare TLS 1.3 key agreement experiments on local loopback
   kem        Run experimental ML-KEM key operations through OpenSSL
@@ -48,6 +50,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
        horizon-pq migrate <COMMAND>
+       horizon-pq policy <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
        horizon-pq kem --help
