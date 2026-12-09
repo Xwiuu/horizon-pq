@@ -469,9 +469,10 @@ Rationale:
   The registry classifies this algorithm as quantum-vulnerable and the
   declared usage is key establishment (key transport). Keys established today
   may protect data that is captured now and decrypted later (NIST IR 8547).
-  Key transport encrypts a chosen key to the recipient's public key; a KEM
-  produces a shared secret key instead (NIST SP 800-227): an architectural
-  change, not a substitution.
+  Key transport encrypts a chosen key to the recipient's public key; with a
+  KEM, encapsulation produces the shared secret key (NIST SP 800-227 notes
+  that a KEM may be viewed as key agreement or key transport): an
+  architectural change, not a substitution.
 Candidate paths:
   - ML-KEM (ML-KEM-512, ML-KEM-768, ML-KEM-1024; FIPS 203): key encapsulation
     in a redesigned key-establishment step.
@@ -604,14 +605,14 @@ fn fixed_texts_per_rule() {
 
     let m3 = out(&assess("RSA", "unknown"));
     assert!(m3.contains(
-        "  The algorithm has several registry purposes and the usage is unknown. It\n  is not assumed to be used for any one of them, and the migration path\n  differs per purpose. Declare the actual usage.\nCandidate paths:\n  none\nNext steps:\n  - Determine the actual usage at each location.\n  - Re-run with an explicit --usage.\n"
+        "  The algorithm has several registry purposes and the usage is unknown, or\n  its assessed purpose has no migration path. No single purpose is assumed,\n  and the migration path differs per purpose. Declare the actual usage.\nCandidate paths:\n  none\nNext steps:\n  - Determine the actual usage at each location.\n  - Re-run with an explicit --usage.\n"
     ));
     assert!(m3.contains("Assessed purpose: none\n"));
 
     let sig = out(&assess("ECDSA", "signature"));
     assert!(sig.contains("Assessed purpose: digital-signature\n"));
     assert!(sig.contains(
-        "Candidate paths:\n  - ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87; FIPS 204): general-purpose\n    post-quantum digital signatures.\n  - SLH-DSA (FIPS 205): stateless hash-based signatures, where conservative\n    hash-based assumptions matter and larger signatures are acceptable.\n"
+        "Candidate paths:\n  - ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87; FIPS 204): post-quantum\n    digital signatures.\n  - SLH-DSA (FIPS 205): stateless hash-based digital signatures.\n"
     ));
     assert!(sig.contains("(NIST IR 8547, Sec. 3).\n"));
     assert!(!sig.contains("ML-KEM"));
@@ -779,9 +780,9 @@ Findings:
 Guidance by algorithm:
   RSA: CONFIRM_USAGE (M3)
     Rationale:
-      The algorithm has several registry purposes and the usage is unknown. It
-      is not assumed to be used for any one of them, and the migration path
-      differs per purpose. Declare the actual usage.
+      The algorithm has several registry purposes and the usage is unknown, or
+      its assessed purpose has no migration path. No single purpose is assumed,
+      and the migration path differs per purpose. Declare the actual usage.
     Candidate paths:
       none
     Next steps:

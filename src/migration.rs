@@ -212,9 +212,9 @@ The registry has not assessed this algorithm's quantum classification, so
 no migration guidance can be derived. Unknown is not treated as low risk.
 ";
 const M3_RATIONALE: &str = "\
-The algorithm has several registry purposes and the usage is unknown. It
-is not assumed to be used for any one of them, and the migration path
-differs per purpose. Declare the actual usage.
+The algorithm has several registry purposes and the usage is unknown, or
+its assessed purpose has no migration path. No single purpose is assumed,
+and the migration path differs per purpose. Declare the actual usage.
 ";
 const M4_SIGNATURE_RATIONALE: &str = "\
 The registry classifies this algorithm as quantum-vulnerable and the
@@ -234,9 +234,10 @@ const M4_KEY_TRANSPORT_RATIONALE: &str = "\
 The registry classifies this algorithm as quantum-vulnerable and the
 declared usage is key establishment (key transport). Keys established today
 may protect data that is captured now and decrypted later (NIST IR 8547).
-Key transport encrypts a chosen key to the recipient's public key; a KEM
-produces a shared secret key instead (NIST SP 800-227): an architectural
-change, not a substitution.
+Key transport encrypts a chosen key to the recipient's public key; with a
+KEM, encapsulation produces the shared secret key (NIST SP 800-227 notes
+that a KEM may be viewed as key agreement or key transport): an
+architectural change, not a substitution.
 ";
 const M4_PUBLIC_KEY_ENCRYPTION_RATIONALE: &str = "\
 The registry classifies this algorithm as quantum-vulnerable and the
@@ -264,10 +265,9 @@ integration.
 const NO_CANDIDATES: &str = "none\n";
 const M6_CANDIDATES: &str = "none (already a post-quantum design; validate it instead)\n";
 const SIGNATURE_CANDIDATES: &str = "\
-- ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87; FIPS 204): general-purpose
-  post-quantum digital signatures.
-- SLH-DSA (FIPS 205): stateless hash-based signatures, where conservative
-  hash-based assumptions matter and larger signatures are acceptable.
+- ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87; FIPS 204): post-quantum
+  digital signatures.
+- SLH-DSA (FIPS 205): stateless hash-based digital signatures.
 ";
 const KEY_AGREEMENT_CANDIDATES: &str = "\
 - ML-KEM (ML-KEM-512, ML-KEM-768, ML-KEM-1024; FIPS 203): key encapsulation
