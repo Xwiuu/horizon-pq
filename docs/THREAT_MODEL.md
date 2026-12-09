@@ -13,10 +13,14 @@ informational metadata from a built-in, read-only cryptographic algorithm
 registry (see [REGISTRY.md](REGISTRY.md)), a discovery report produced by
 `scan` (see [DISCOVERY.md](DISCOVERY.md)) and HNDL planning indicators
 produced by `risk` for an operator-declared scenario (see
-[RISK.md](RISK.md)). Since HPQ-S02 the scope includes **reading untrusted
-local files and paths**: `scan`, and since HPQ-S03 `risk scan`, lists
+[RISK.md](RISK.md)). Since HPQ-S06, `migrate` (see
+[MIGRATION.md](MIGRATION.md)) prints migration investigation guidance from an
+operator-declared usage, optionally from the textual findings of a directory
+scan. Since HPQ-S02 the scope includes **reading untrusted
+local files and paths**: `scan`, and since HPQ-S03 `risk scan` and since
+HPQ-S06 `migrate analyze`, lists
 directories and reads allowlisted files, read-only, below a directory the
-user names. `registry`, `scan` and `risk` are offline and start no
+user names. `registry`, `scan`, `risk` and `migrate` are offline and start no
 subprocess. Since HPQ-S04, `radar probe` (see [RADAR.md](RADAR.md)) is the
 only command that reaches other hosts: it runs the local OpenSSL executable,
 which performs one TLS 1.3 handshake with a host and port the user names.
@@ -59,6 +63,10 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Host resources**: memory, CPU time and file descriptors used by a scan.
 - **Terminal integrity**: the user's terminal, which displays names taken
   from the scanned tree and text derived from a probed server.
+- **Accuracy of migration guidance**: `migrate` must never present a textual
+  match as confirmed use, a candidate as a drop-in replacement, a missing
+  context as low risk, an empty scan as migration-complete or quantum-safe, or
+  an algorithm standard as a validated implementation.
 - **Accuracy of observations**: a `radar` report must never present a
   failed, unverified or classical handshake as verified or hybrid. The same
   holds for `lab`, which must also never present an injected termination as a
@@ -97,6 +105,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
 | Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. Before HPQ-S03, root and `registry` diagnostics echoed arguments with only invalid UTF-8 replaced, so control characters in an argument reached stderr; they now use the same escaping as `scan` and `risk`, with regression tests. |
 | Symbolic link escape out of the scanned tree, or link loops | Symbolic links are never followed: a symbolic link given as the directory is rejected (checked with `lstat`, trailing slashes ignored), and links inside the tree are skipped without being opened. |
+| Misleading migration guidance (wrong candidate for a purpose, a KEM presented as public-key encryption, an assumed usage, a verdict from an empty scan) | Ordered rules M1-M6 pinned by an 80-cell unit test; the usage is only operator-declared, never inferred; RSA with unknown usage asks for confirmation; fixed texts cite NIST IR 8547, NIST SP 800-227 and RFC 10024 and state that candidates are not drop-in replacements; zero findings print an explicit no-verdict statement; the HNDL outcome cannot change the migration outcome; no dates or deadlines are printed. |
 | Resource exhaustion through huge, deep or wide trees, large files or many matches | Limits on directory depth (64), directory entries (100000), eligible files (10000), file size (1 MiB, enforced on the actual read), total bytes read (64 MiB) and findings (10000); reaching a limit stops the scan and is reported as incomplete. |
 | Blocking or side effects from special files (FIFOs, devices, sockets) | Entries that are not regular files or directories are skipped and never opened; an opened file that is not a regular file is not read. |
 | Secret leakage through scanner output | The report never contains file content, snippets or matched lines; only identifier, quantum class, evidence kind, relative path and line number. No root path is printed and nothing is stored or sent. |
@@ -189,6 +198,18 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Client view**: a verified attempt does not show that the server completed
   the handshake.
 
+### Residual risks of `migrate`
+
+- **One shared usage**: `migrate analyze` applies one declared usage to every
+  textual finding, so a tree that mixes uses gets outcomes that hold only
+  where the declaration is true; the report warns about this.
+- **Operator-declared inputs**: the usage and the HNDL scenario are
+  assertions by the operator and are not verified.
+- **Guidance currency**: the fixed texts follow the cited sources as of
+  2026-12-08 and can become outdated when those are revised.
+- **Residual risks of `scan`** apply to `migrate analyze` (TOCTOU, ancestor
+  symbolic links, access times, privileges, file names in reports).
+
 ## Security non-goals
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
@@ -200,7 +221,8 @@ For version `0.1.0`, HORIZON-PQ does not aim to:
   `scan` only reports textual occurrences of registry identifiers in local
   source files; it is not comprehensive and is not a semantic analysis.
   `risk` only evaluates algorithm-level metadata against a scenario the
-  operator declares; it does not analyze protocols, implementations, key
+  operator declares; `migrate` only maps registry metadata and a declared
+  usage to investigation guidance and never confirms cryptographic use; it does not analyze protocols, implementations, key
   management or data flows. `radar` only reports the key agreement of one
   handshake, and `lab` only observes OpenSSL talking to itself on loopback.
 - Defend against an attacker who controls the host, the operating system or
