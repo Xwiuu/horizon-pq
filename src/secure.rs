@@ -444,14 +444,18 @@ fn decrypt(
 
 /// Copies at most `limit` bytes of `source` into `destination`. `Ok(None)`
 /// means the source is longer than `limit`.
-fn copy_bounded(source: &mut Input, destination: &Path, limit: u64) -> io::Result<Option<u64>> {
+pub(crate) fn copy_bounded(
+    source: &mut Input,
+    destination: &Path,
+    limit: u64,
+) -> io::Result<Option<u64>> {
     let mut target = fs::OpenOptions::new().write(true).open(destination)?;
     let copied = io::copy(&mut (&mut source.file).take(limit + 1), &mut target)?;
     Ok((copied <= limit).then_some(copied))
 }
 
 /// A regular file with mode 0600 and exactly `size` bytes (it may be empty).
-fn private_file(path: &Path, size: u64) -> Result<(), ()> {
+pub(crate) fn private_file(path: &Path, size: u64) -> Result<(), ()> {
     let metadata = fs::symlink_metadata(path).map_err(|_| ())?;
     let private = metadata.permissions().mode() & 0o777 == 0o600;
     if metadata.is_file() && private && metadata.len() == size {

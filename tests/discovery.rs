@@ -51,6 +51,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq secure --help
        horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
        horizon-pq secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof --help
+       horizon-pq proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]
+       horizon-pq proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof verify <BUNDLE> --public-key <FILE>
 ";
 
 const LIMITATIONS: &str = "

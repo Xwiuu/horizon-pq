@@ -16,12 +16,12 @@ use crate::kem::{
 use crate::{escape, registry};
 
 /// Largest key file or signature file accepted.
-const KEY_LIMIT: u64 = 16_384;
+pub(crate) const KEY_LIMIT: u64 = 16_384;
 /// Largest message accepted (16 MiB).
 const MESSAGE_LIMIT: u64 = 16_777_216;
 const SUPPORTED: &str = "ML-DSA-44, ML-DSA-65, ML-DSA-87";
-const VERIFIED: &[u8] = b"Signature Verified Successfully\n";
-const REFUSED: &[u8] = b"Signature Verification Failure\n";
+pub(crate) const VERIFIED: &[u8] = b"Signature Verified Successfully\n";
+pub(crate) const REFUSED: &[u8] = b"Signature Verification Failure\n";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Set {
@@ -33,7 +33,7 @@ pub enum Set {
 impl Set {
     const ALL: [Set; 3] = [Set::Dsa44, Set::Dsa65, Set::Dsa87];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Set::Dsa44 => "ML-DSA-44",
             Set::Dsa65 => "ML-DSA-65",
@@ -41,7 +41,7 @@ impl Set {
         }
     }
 
-    fn signature_size(self) -> u64 {
+    pub(crate) fn signature_size(self) -> u64 {
         match self {
             Set::Dsa44 => 2420,
             Set::Dsa65 => 3309,
@@ -170,7 +170,7 @@ fn done(text: String) -> Result<Report, String> {
 
 /// The parameter set named by the first stdout line of a `pkey -text_pub`
 /// run, or `None` when the key is not an ML-DSA key. Only that line is used.
-fn key_set(provider: &Provider, args: &[&OsStr]) -> Result<Option<Set>, String> {
+pub(crate) fn key_set(provider: &Provider, args: &[&OsStr]) -> Result<Option<Set>, String> {
     let finished = crate::kem::call(&provider.path, args, "key type check")?;
     let line = finished
         .stdout
@@ -311,11 +311,12 @@ fn sign(private_key: &OsStr, input: &OsStr, out_dir: &OsStr) -> Result<Report, S
     .and_then(done)
 }
 
-fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report, String> {
-    let mut public = check_input(public_key, "public key", KEY_LIMIT)?;
+/// Opens a public key file and checks that it is a PEM public key. The
+/// check is needed because the provider accepts a private PEM as a public key.
+pub(crate) fn public_pem(arg: &OsStr) -> Result<crate::kem::Input, String> {
+    let mut public = check_input(arg, "public key", KEY_LIMIT)?;
     let mut head = Vec::new();
-    // A failed read leaves `head` short, which the header check rejects. This
-    // check is needed because the provider accepts a private PEM as a public key.
+    // A failed read leaves `head` short, which the header check rejects.
     let _ = (&mut public.file).take(HEADER_READ).read_to_end(&mut head);
     let pem = head.starts_with(b"-----BEGIN PUBLIC KEY-----\n")
         || head.starts_with(b"-----BEGIN PUBLIC KEY-----\r\n");
@@ -325,6 +326,11 @@ fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report
             shown(&public.path)
         ));
     }
+    Ok(public)
+}
+
+fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report, String> {
+    let public = public_pem(public_key)?;
     let message = check_input(input, "input", MESSAGE_LIMIT)?;
     let sig = check_input(signature, "signature", KEY_LIMIT)?;
     let provider = open_provider()?;

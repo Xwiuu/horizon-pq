@@ -37,6 +37,10 @@ Since HPQ-S10, `secure` (see [SECURE_DATA.md](SECURE_DATA.md)) runs the
 OpenSSL executable to create and open CMS AuthEnvelopedData envelopes and
 writes an envelope or the recovered plaintext into a new directory the user
 names.
+Since HPQ-S12, `proof` (see [PROOF.md](PROOF.md)) creates, signs and verifies
+offline evidence bundles through the same executable, writing new private
+directories the user names (`proof verify` writes only a private temporary
+snapshot that it removes).
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -303,6 +307,31 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   `PATH` is not reachable from them.
 - Hybrid constructions are not modeled (HPQ-S09 deferred).
 - Nothing is enforced: other commands ignore the policy.
+
+### Residual risks of `proof`
+
+- A bundle binds the generated reports, not the scanned source tree.
+  Verification does not rerun discovery: it does not show that the source is
+  unchanged, that findings are real or complete, or that a migration happened.
+  Zero findings is not evidence of no cryptography.
+- A valid signature authenticates the exact manifest bytes relative to the
+  operator-supplied public key. It does not establish who holds the key. A
+  public key supplied by an attacker verifies an attacker's bundle. The
+  declared policy, usage, HNDL values and producer version are operator input
+  and are not verified.
+- SHA-256 and ML-DSA are provided by the `openssl` on `PATH`; a hostile
+  provider can report any digest or verification result. The parsing of its
+  replies is exact (32 digest bytes, two exact verification texts), which
+  rejects ambiguity but not a lying provider.
+- A signature failure may include an internal provider error and alone does
+  not prove tampering.
+- Snapshots narrow the window between checking and using a file but a hostile
+  concurrent writer to the bundle, the output parent or the temporary
+  directory is out of scope. Cleanup removes only files the operation created
+  and is not secure erasure.
+- Reports contain relative paths and line numbers of the scanned tree (never
+  snippets); a bundle shared outside the organization discloses that
+  structure. Key files are never read by Rust beyond metadata, never printed.
 
 ## Security non-goals
 
