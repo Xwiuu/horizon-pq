@@ -2,6 +2,7 @@ mod discovery;
 mod kem;
 mod lab;
 mod migration;
+mod policy;
 mod radar;
 mod registry;
 mod risk;
