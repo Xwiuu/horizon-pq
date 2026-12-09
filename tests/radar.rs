@@ -60,6 +60,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq migrate <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
+       horizon-pq kem --help
+       horizon-pq kem keygen <ALGORITHM> --out-dir <DIRECTORY>
+       horizon-pq kem encaps --public-key <FILE> --out-dir <DIRECTORY>
+       horizon-pq kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
