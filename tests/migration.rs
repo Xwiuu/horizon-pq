@@ -52,7 +52,7 @@ Limitations:
   not drop-in replacements and need engineering review. Standardization of
   an algorithm does not validate any implementation. Declared usages and
   textual findings are not verified system-level evidence. HORIZON-PQ
-  provides no cryptographic protection.
+  provides no production-qualified cryptographic protection.
   Details: docs/MIGRATION.md
 ";
 

@@ -9,7 +9,7 @@ a scenario that the operator declares explicitly.
 > is not a prediction of when a cryptographically relevant quantum computer
 > will exist, not a risk score, not an exploitability finding and not a
 > compliance judgment. No outcome means "secure". HORIZON-PQ provides no
-> cryptographic protection.
+> production-qualified cryptographic protection.
 
 This file is the single source of detail for the risk engine.
 
@@ -278,7 +278,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ```
 
@@ -326,7 +327,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ```
 
@@ -381,7 +383,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ```
 

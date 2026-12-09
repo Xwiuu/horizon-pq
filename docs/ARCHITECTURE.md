@@ -12,6 +12,8 @@ src/main.rs         CLI: argument handling, rendering, escaping, exit codes
 src/registry.rs     static registry data and lookup (with unit tests)
 src/discovery.rs    scan traversal and matching (with unit tests)
 src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
+src/kem.rs          ML-KEM orchestration through OpenSSL (parsing, input and
+                    output safety, bounded provider calls, reports)
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
@@ -165,8 +167,9 @@ separate concerns, for example:
   cryptographic operations. (A first textual discovery exists in
   `src/discovery.rs` and a first algorithm-level HNDL planning indicator in
   `src/risk.rs`; neither analyzes how code or systems use cryptography.)
-- **Cryptographic operations**: key management, signatures and hybrid
-  schemes, delegated to reviewed providers.
+- **Cryptographic operations**: signatures, hybrid schemes and key
+  management, delegated to reviewed providers. (Experimental ML-KEM
+  operations exist in `src/kem.rs` since HPQ-S07; nothing else.)
 - **Research**: experimental simulation and entropy studies.
 
 Apart from the textual discovery and HNDL indicator above, these boundaries
@@ -190,7 +193,11 @@ pinned through the committed `Cargo.lock`.
 
 ## Cryptographic providers
 
-HORIZON-PQ must not implement its own cryptographic primitives. `radar`
+HORIZON-PQ must not implement its own cryptographic primitives. Since
+HPQ-S07, `kem` delegates ML-KEM key generation, encapsulation and
+decapsulation (FIPS 203) to the installed OpenSSL executable (3.5.0 or later)
+and writes the provider's output straight into private files it pre-created
+(see [KEM.md](KEM.md)). `radar`
 and `lab` delegate the TLS handshake, certificate verification and (for `lab`)
 certificate generation to the installed OpenSSL executable, a runtime
 requirement of those commands only. When

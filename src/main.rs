@@ -1,4 +1,5 @@
 mod discovery;
+mod kem;
 mod lab;
 mod migration;
 mod radar;
@@ -55,6 +56,18 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " lab <COMMAND>\n",
+            "       ",
+            name!(),
+            " kem --help\n",
+            "       ",
+            name!(),
+            " kem keygen <ALGORITHM> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " kem encaps --public-key <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>\n",
         )
     };
 }
@@ -130,6 +143,25 @@ macro_rules! migrate_usage {
     };
 }
 
+macro_rules! kem_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " kem --help\n",
+            "       ",
+            name!(),
+            " kem keygen <ALGORITHM> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " kem encaps --public-key <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>\n",
+        )
+    };
+}
+
 macro_rules! registry_usage {
     () => {
         concat!(
@@ -161,6 +193,7 @@ const HELP: &str = concat!(
     "  migrate    Explain post-quantum migration guidance for algorithms\n",
     "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
     "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
+    "  kem        Run experimental ML-KEM key operations through OpenSSL\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -240,7 +273,8 @@ Limitations:
   when a cryptographically relevant quantum computer will exist, a risk
   score, an exploitability finding or a compliance judgment. Algorithm
   properties only: protocols, implementations, key management and data
-  flows are not assessed. HORIZON-PQ provides no cryptographic protection.
+  flows are not assessed. HORIZON-PQ provides no production-qualified
+  cryptographic protection.
   Details: docs/RISK.md
 ";
 const MIGRATE_USAGE: &str = migrate_usage!();
@@ -280,7 +314,7 @@ Limitations:
   not drop-in replacements and need engineering review. Standardization of
   an algorithm does not validate any implementation. Declared usages and
   textual findings are not verified system-level evidence. HORIZON-PQ
-  provides no cryptographic protection.
+  provides no production-qualified cryptographic protection.
   Details: docs/MIGRATION.md
 ";
 const MIGRATE_ZERO_FINDINGS: &str = concat!(
@@ -331,6 +365,34 @@ const LAB_HELP: &str = concat!(
     "     unexpected attempt outcome, or output write failure\n",
     "  2  Usage error\n",
 );
+const KEM_USAGE: &str = kem_usage!();
+const KEM_HELP: &str = concat!(
+    "Generate ML-KEM keys, encapsulate to a public key and decapsulate a ciphertext\n",
+    "through the OpenSSL provider found on PATH (OpenSSL 3.5.0 or later). HORIZON-PQ\n",
+    "implements no cryptography. Experimental: not qualified for production\n",
+    "cryptographic protection. Offline.\n",
+    "\n",
+    kem_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  ALGORITHM              ML-KEM-512, ML-KEM-768 or ML-KEM-1024 (case-insensitive)\n",
+    "  --out-dir <DIRECTORY>  New directory to create with mode 0700; it must not\n",
+    "                         exist and its parent must exist\n",
+    "  --public-key <FILE>    ML-KEM public key, PEM SubjectPublicKeyInfo\n",
+    "  --private-key <FILE>   ML-KEM private key, unencrypted PKCS#8 PEM\n",
+    "  --ciphertext <FILE>    Raw ciphertext produced by encaps\n",
+    "\n",
+    "Output files, mode 0600:\n",
+    "  keygen   private.pem, public.pem\n",
+    "  encaps   ciphertext.bin, shared-secret.bin\n",
+    "  decaps   shared-secret.bin\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Requested operation completed\n",
+    "  1  Provider missing or unsupported, provider failure, timeout, output limit,\n",
+    "     filesystem failure or invalid artifact\n",
+    "  2  Usage error\n",
+);
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -351,6 +413,9 @@ fn main() -> ExitCode {
         }
         if first == "lab" {
             return finish(lab(rest));
+        }
+        if first == "kem" {
+            return finish(kem(rest));
         }
     }
     match run(&args) {
@@ -1458,6 +1523,17 @@ fn radar(args: &[OsString]) -> Outcome {
     match radar::probe(&host, port, ca_file) {
         Ok(report) => Outcome::success(report),
         Err(message) => Outcome::error(1, format!("error: {message}\n")),
+    }
+}
+
+fn kem(args: &[OsString]) -> Outcome {
+    match kem::parse(args) {
+        Ok(kem::Command::Help) => Outcome::success(KEM_HELP.to_owned()),
+        Ok(command) => match kem::run(&command) {
+            Ok(report) => Outcome::success(report),
+            Err(message) => Outcome::error(1, message),
+        },
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{KEM_USAGE}")),
     }
 }
 

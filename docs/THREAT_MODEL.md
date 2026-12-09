@@ -27,6 +27,9 @@ which performs one TLS 1.3 handshake with a host and port the user names.
 Since HPQ-S05, `lab compare` (see [LAB.md](LAB.md)) runs OpenSSL servers and
 clients on IPv4 loopback with its own relay between them, and writes
 ephemeral certificates and a throwaway key to a private temporary directory.
+Since HPQ-S07, `kem` (see [KEM.md](KEM.md)) runs the OpenSSL executable to
+generate ML-KEM keys, encapsulate and decapsulate, and writes private keys,
+ciphertexts and shared secrets into new directories the user names.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -36,7 +39,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - The Rust toolchain used to build the binary is obtained from official
   sources.
 - Users understand that the project is experimental, pre-alpha software that
-  provides no cryptographic protection.
+  provides no production-qualified cryptographic protection.
 - The scanned tree is not concurrently modified by an adversary while it is
   scanned.
 - The scanner is run as an ordinary user, never with elevated privileges.
@@ -101,7 +104,12 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | Output write failure causes a panic or a misleading success status | Write errors are handled and reported with exit code 1. |
 | Supply-chain compromise through dependencies | No third-party dependencies; `Cargo.lock` committed; builds use `--locked`. |
 | Secrets or machine-specific data committed to the repository | Review of tracked files before release; local tooling is excluded from version control. |
-| Users rely on the project for protection it does not provide | Documentation states the experimental status and that no cryptographic protection is provided; no FIPS validation or certification is claimed. |
+| Users rely on the project for protection it does not provide | Documentation states the experimental status and that the project performs experimental ML-KEM operations through OpenSSL but provides no production-qualified cryptographic protection; no FIPS validation or certification is claimed. |
+| `kem`: secret exposure through permissive files, overwrite or leftovers | Output directory must be new and is created 0700; every file is pre-created empty with mode 0600 before the provider writes; no overwrite or force; on failure only files this operation created are removed, then the directory; the umask is never changed. Secure erasure is not claimed. |
+| `kem`: secrets in output, arguments or environment | Keys and secrets are only file paths; Rust never reads private keys or shared secrets; provider stdout and stderr are never printed; the provider runs with an empty environment. |
+| `kem`: a non-ML-KEM key accepted (`pkeyutl -encap` also works with X25519 and RSA) | The provider type check (`pkey -text_pub` first line) is mandatory before encapsulation and decapsulation; a private key PEM in the public slot is rejected. |
+| `kem`: decapsulation completion mistaken for agreement | Implicit rejection is documented and tested; reports state `Agreement: NOT VERIFIED`; no authentication or key confirmation is claimed. |
+| `kem`: hostile input files or a hostile `PATH` provider | Symbolic links, special files and inputs over 16384 bytes are rejected; paths are absolute so none starts with `-`; calls are bounded (10 s, 262144 bytes). The `openssl` on `PATH` is trusted, and so is the parent directory (no concurrent hostile mutation). |
 | Incorrect or outdated classification misleads users | Metadata taken from authoritative sources (NIST FIPS and SP publications, IETF RFCs) with a recorded verification date; independent review of the metadata; unit tests pin every entry's quantum classification and integration tests pin the exact output of the list and of selected entries; output states that the registry is informational only and that standardization is not validation or certification. |
 | Terminal or control-character injection through file names or arguments (escape sequences, bidirectional controls, invalid UTF-8) | Every displayed path and echoed argument is escaped from its raw bytes (`\\`, `\u{X}`, `\xHH`); output is printable ASCII only. Before HPQ-S03, root and `registry` diagnostics echoed arguments with only invalid UTF-8 replaced, so control characters in an argument reached stderr; they now use the same escaping as `scan` and `risk`, with regression tests. |
 | Symbolic link escape out of the scanned tree, or link loops | Symbolic links are never followed: a symbolic link given as the directory is rejected (checked with `lstat`, trailing slashes ignored), and links inside the tree are skipped without being opened. |
@@ -198,6 +206,26 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Client view**: a verified attempt does not show that the server completed
   the handshake.
 
+### Residual risks of `kem`
+
+- **Descendant processes**: on a timeout or output overflow only the provider
+  process HORIZON-PQ started is killed and reaped; processes the provider
+  itself starts are not tracked and may outlive it.
+- **Unencrypted private keys**: `private.pem` is protected by file permissions
+  only; no password protection, no secure erasure, no memory zeroization.
+- **Cleanup**: best effort; a crash or kill can leave a partial directory.
+- **PATH and input trust**: every absolute `PATH` entry and the resolved
+  `openssl` must be trusted (a hijack controls all provider output and sees
+  the private-key path); input files and their directories are trusted, and
+  the Rust checks have a check-then-use window against the provider.
+- **Trusted provider and parent directory**: a malicious `openssl` on `PATH`
+  or a concurrent attacker with the same user's rights in the parent
+  directory is not defended against; race-free confinement is not claimed.
+- **No agreement proof**: implicit rejection means decapsulation succeeds
+  without an error and may yield a different shared secret on a modified
+  ciphertext or wrong key.
+- **Application checks only**: key mathematics are validated by the provider.
+
 ### Residual risks of `migrate`
 
 - **One shared usage**: `migrate analyze` applies one declared usage to every
@@ -215,8 +243,9 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
 - Provide confidentiality, integrity or authenticity for any data.
-- Implement or expose cryptographic algorithms, keys or protocols. (`radar`
-  and `lab` delegate TLS and certificates to OpenSSL.)
+- Implement cryptographic algorithms or protocols. (`kem` delegates ML-KEM
+  to OpenSSL, `radar` and `lab` delegate TLS and certificates; none of it is
+  production-qualified.)
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
   source files; it is not comprehensive and is not a semantic analysis.

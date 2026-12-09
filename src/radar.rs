@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use crate::escape;
 
 /// Hard deadline for each provider invocation.
-const DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(10);
 /// Maximum bytes captured from stdout and stderr together.
 pub(crate) const OUTPUT_LIMIT: usize = 262_144;
 /// How often the running provider is checked.
