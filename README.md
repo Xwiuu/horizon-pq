@@ -26,7 +26,7 @@ negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk`, `radar` and `lab` commands.
+  `registry`, `scan`, `risk`, `migrate`, `radar` and `lab` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -40,6 +40,12 @@ negotiation inspector and a TLS experiment laboratory:
   scenario the operator declares. Not a prediction, risk score,
   exploitability finding or compliance judgment. See
   [docs/RISK.md](docs/RISK.md).
+- `horizon-pq migrate assess|analyze`: offline, deterministic, explainable
+  post-quantum migration investigation guidance from an operator-declared
+  usage (or a textual scan with one shared usage) and an optional HNDL
+  scenario. Not a migration plan, automated migration, certification or
+  security guarantee; candidates are not drop-in replacements. See
+  [docs/MIGRATION.md](docs/MIGRATION.md).
 - `horizon-pq radar probe`: an **active** probe that performs one verified
   TLS 1.3 handshake with one endpoint through the local OpenSSL executable
   and reports whether the negotiated key agreement group is classical,
@@ -57,10 +63,10 @@ negotiation inspector and a TLS experiment laboratory:
 - No unsafe code (`unsafe_code = "forbid"`).
 - Only `radar probe` and `lab compare` run subprocesses (`openssl`) and use
   sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
-  command that reaches other hosts, and `registry`, `scan` and `risk` are
-  offline. The only files written are the ephemeral certificates and key of
+  command that reaches other hosts, and `registry`, `scan`, `risk` and
+  `migrate` are offline. The only files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
-  `scan` and `risk scan` read local files and directories (read-only) below
+  `scan`, `risk scan` and `migrate analyze` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
   `--ca-file` and its own configuration and trust store.
 
@@ -102,6 +108,9 @@ cargo test --locked
     --migration-years 3 --horizon-years 12 --exposure possible \
     --usage confidentiality
 ./target/release/horizon-pq risk --help
+./target/release/horizon-pq migrate assess RSA --usage key-establishment
+./target/release/horizon-pq migrate analyze path/to/source --usage signature
+./target/release/horizon-pq migrate --help
 ./target/release/horizon-pq radar probe localhost --port 48443 --ca-file ca.pem
 ./target/release/horizon-pq radar --help
 ./target/release/horizon-pq lab compare --scenario baseline --runs 3
@@ -121,6 +130,9 @@ cargo test --locked
 | `horizon-pq risk assess <ALGORITHM> <SCENARIO>` | assessment on stdout | 0, whatever the outcome |
 | `horizon-pq risk scan <DIRECTORY> <SCENARIO>` | directory assessment on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq risk --help` | risk help and scenario options on stdout | 0 |
+| `horizon-pq migrate assess <ALGORITHM> --usage <USAGE> [HNDL]` | migration guidance on stdout | 0, whatever the outcome |
+| `horizon-pq migrate analyze <DIRECTORY> [--usage <USAGE>] [HNDL]` | directory guidance on stdout | 0 (complete) or 1 (incomplete) |
+| `horizon-pq migrate --help` | migrate help on stdout | 0 |
 | `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
 | `horizon-pq radar --help` | radar help on stdout | 0 |
 | `radar probe` provider, connection, verification, limit or evidence failure | error on stderr | 1 |
@@ -129,9 +141,10 @@ cargo test --locked
 | `lab compare` unexpected attempt outcome | report on stdout, error on stderr | 1 |
 | `lab compare` provider, laboratory or deadline failure | error on stderr | 1 |
 | unknown algorithm identifier | error on stderr | 2 |
-| `scan` or `risk scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
-| `scan` or `risk scan` directory cannot be accessed or read | error on stderr | 1 |
+| `scan`, `risk scan` or `migrate analyze` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
+| `scan`, `risk scan` or `migrate analyze` directory cannot be accessed or read | error on stderr | 1 |
 | missing, duplicate or invalid `risk` scenario option | error and usage on stderr | 2 |
+| missing, duplicate or invalid `migrate` option, or incomplete HNDL scenario | error and usage on stderr | 2 |
 | any other, missing or additional argument | error and usage on stderr | 2 |
 | stdout cannot be written | nothing | 1 |
 
@@ -168,6 +181,15 @@ outcome means that anything is secure. `risk scan` applies one shared
 scenario to every textual finding. See [docs/RISK.md](docs/RISK.md) for the
 rules, outcomes, sources and limitations.
 
+`migrate` maps an algorithm and a **declared** usage (`signature`,
+`key-establishment`, `encryption`, `hashing`, `unknown`) to one of six
+outcomes by ordered rules; a usage is never inferred from files, and RSA with
+unknown usage asks for confirmation. The optional HNDL scenario (all four of
+`--confidentiality-years`, `--migration-years`, `--horizon-years`,
+`--exposure`, or none) reuses the `risk` rules and never changes the
+migration outcome. A directory with zero findings is not reported as
+migration-complete or quantum-safe. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
 `radar probe` connects to the host and port you name; probe only endpoints
 you are authorized to connect to. It needs OpenSSL 3.5.0 or later at run
 time (verified with 4.0.3 on Fedora 45) and trusts the `openssl` executable
@@ -187,6 +209,8 @@ provider requirement and connects to nothing outside your host. See
   measurements and limitations.
 - [docs/RADAR.md](docs/RADAR.md): TLS 1.3 negotiation inspector, provider
   contract, trust and limits.
+- [docs/MIGRATION.md](docs/MIGRATION.md): migration analysis model, rules,
+  candidate limits, sources and limitations.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
   and sources.
 - [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and

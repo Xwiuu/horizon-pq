@@ -57,6 +57,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
+       horizon-pq migrate <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
 
@@ -64,6 +65,7 @@ Commands:
   registry   Query the built-in cryptographic algorithm registry
   scan       Find textual algorithm references in local source files
   risk       Assess HNDL migration-planning indicators for a scenario
+  migrate    Explain post-quantum migration guidance for algorithms
   radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
   lab        Compare TLS 1.3 key agreement experiments on local loopback
 
