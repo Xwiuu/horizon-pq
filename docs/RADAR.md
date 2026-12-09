@@ -9,7 +9,7 @@ negotiated.
 > HORIZON-PQ command that uses the network; `registry`, `scan` and `risk`
 > stay offline. Probe only endpoints you are authorized to connect to.
 > HORIZON-PQ is experimental, pre-alpha software and provides no
-> cryptographic protection.
+> production-qualified cryptographic protection.
 
 ## Purpose and non-goals
 
