@@ -20,12 +20,15 @@ src/secure.rs       CMS file encryption orchestration through OpenSSL (parsing,
                     strict envelope profile inspection, private staging and
                     publication; reuses the kem helpers)
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
+src/policy.rs       advisory policy rules G1-G3, C1-C3, T1-T4, Q1-Q5, outcomes,
+                    static coverage and fixed texts (pure, unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
 tests/migration.rs  integration tests for migrate (synthetic fixtures)
+tests/policy.rs     integration tests for policy (synthetic fixtures)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 ```
@@ -34,7 +37,9 @@ The program is seven source files: `main.rs` depends on `registry.rs`,
 `discovery.rs`, `risk.rs`, `migration.rs`, `radar.rs` and `lab.rs`; `lab.rs` reuses the
 provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
 depend on `registry.rs` and not on each other; `migration.rs` depends on
-`registry.rs` and on the usage type of `risk.rs`. `radar.rs` uses only the
+`registry.rs` and on the usage type of `risk.rs`; `policy.rs` depends on
+`registry.rs` and on the `Usage` type and its compatibility function in
+`migration.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks.
 
@@ -137,6 +142,20 @@ analyze: arguments -> main.rs (parse, lstat check) -> discovery::scan
          -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
+Data flow of `policy`:
+
+```text
+check:   arguments -> main.rs (parse profile, algorithm, usage)
+         -> registry::find(id) -> policy::evaluate(profile, algorithm, usage)
+         -> main.rs (render, escape) -> stdout
+scan:    arguments -> main.rs (parse, lstat check) -> discovery::scan
+         -> policy::evaluate per finding, one shared usage
+         -> main.rs (render, escape) -> stdout / stderr / exit code
+```
+
+`policy.rs` has no I/O, no argument parsing and no rendering; it is advisory
+and consulted by no other command.
+
 Data flow of `radar probe`:
 
 ```text
@@ -171,8 +190,8 @@ decrypt: arguments -> secure::parse -> input checks -> resolve openssl, version
 There are no libraries, configuration files or persistent state. The only
 files written are the artifacts of `kem`, `sig` and `secure` (new private directories
 the user names; `sig verify` writes none) and the temporary laboratory
-certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk` and `migrate` are offline
-and start no subprocess; `scan`, `risk scan` and `migrate analyze` only read files and
+certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate` and `policy` are offline
+and start no subprocess; `scan`, `risk scan`, `migrate analyze` and `policy scan` only read files and
 directories below the directory they are given. Only `radar probe` and `lab
 compare` use threads and subprocesses; `radar probe` reaches the network
 through the provider, and `lab compare` opens loopback sockets of its own.
