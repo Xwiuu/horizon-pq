@@ -14,6 +14,8 @@ src/discovery.rs    scan traversal and matching (with unit tests)
 src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
 src/kem.rs          ML-KEM orchestration through OpenSSL (parsing, input and
                     output safety, bounded provider calls, reports)
+src/signature.rs    ML-DSA orchestration through OpenSSL (parsing, signing,
+                    verification contract; reuses the kem helpers)
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
@@ -150,8 +152,9 @@ arguments -> lab::parse -> lab::compare -> resolve openssl, version
 ```
 
 There are no libraries, configuration files or persistent state. The only
-files written are the temporary laboratory certificates and key of `lab
-compare`, removed before it returns. `registry`, `scan`, `risk` and `migrate` are offline
+files written are the artifacts of `kem` and `sig` (new private directories
+the user names; `sig verify` writes none) and the temporary laboratory
+certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk` and `migrate` are offline
 and start no subprocess; `scan`, `risk scan` and `migrate analyze` only read files and
 directories below the directory they are given. Only `radar probe` and `lab
 compare` use threads and subprocesses; `radar probe` reaches the network
@@ -169,7 +172,8 @@ separate concerns, for example:
   `src/risk.rs`; neither analyzes how code or systems use cryptography.)
 - **Cryptographic operations**: signatures, hybrid schemes and key
   management, delegated to reviewed providers. (Experimental ML-KEM
-  operations exist in `src/kem.rs` since HPQ-S07; nothing else.)
+  operations exist in `src/kem.rs` since HPQ-S07 and experimental ML-DSA
+  signatures in `src/signature.rs` since HPQ-S08; nothing else.)
 - **Research**: experimental simulation and entropy studies.
 
 Apart from the textual discovery and HNDL indicator above, these boundaries
@@ -197,7 +201,10 @@ HORIZON-PQ must not implement its own cryptographic primitives. Since
 HPQ-S07, `kem` delegates ML-KEM key generation, encapsulation and
 decapsulation (FIPS 203) to the installed OpenSSL executable (3.5.0 or later)
 and writes the provider's output straight into private files it pre-created
-(see [KEM.md](KEM.md)). `radar`
+(see [KEM.md](KEM.md)). Since HPQ-S08, `sig` delegates ML-DSA key
+generation, signing and verification (FIPS 204) the same way and shares the
+output-safety and provider-call helpers of `kem` (see
+[SIGNATURE.md](SIGNATURE.md)). `radar`
 and `lab` delegate the TLS handshake, certificate verification and (for `lab`)
 certificate generation to the installed OpenSSL executable, a runtime
 requirement of those commands only. When
