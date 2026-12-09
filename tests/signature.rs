@@ -1156,7 +1156,7 @@ fn provider_resolution_and_version_failures_are_exit_1() {
     let empty = TempDir::new();
     assert_failure(
         &hpq_with_path(&empty.0, &args),
-        "KEM provider not found: no 'openssl' executable on PATH",
+        "OpenSSL provider not found: no 'openssl' executable on PATH",
     );
     for script in [
         "echo 'OpenSSL 3.4.9 1 Jan 2025'",
@@ -1165,7 +1165,7 @@ fn provider_resolution_and_version_failures_are_exit_1() {
     ] {
         assert_failure(
             &hpq_with_path(&fake(script).0, &args),
-            "unsupported KEM provider: OpenSSL 3.5.0 or later is required",
+            "unsupported OpenSSL provider: OpenSSL 3.5.0 or later is required",
         );
     }
     assert_failure(

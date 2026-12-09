@@ -33,6 +33,10 @@ ciphertexts and shared secrets into new directories the user names.
 Since HPQ-S08, `sig` (see [SIGNATURE.md](SIGNATURE.md)) does the same for
 ML-DSA: it generates keys and signatures into new directories the user
 names, and `sig verify` writes nothing.
+Since HPQ-S10, `secure` (see [SECURE_DATA.md](SECURE_DATA.md)) runs the
+OpenSSL executable to create and open CMS AuthEnvelopedData envelopes and
+writes an envelope or the recovered plaintext into a new directory the user
+names.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -238,14 +242,37 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   keys, best-effort cleanup, PATH and input trust, trusted provider and parent
   directory) apply unchanged. A hostile provider can report any signature as
   VALID.
-- **INVALID is coarse**: it means the provider's verification call did not
-  succeed for well-formed, type-checked inputs; a mathematically invalid
+- **INVALID is coarse**: it means verification did not succeed for
+  well-formed, type-checked inputs and may include an internal provider
+  verification error, so INVALID alone does not prove tampering; a mathematically invalid
   signature cannot be told from a failure inside that call.
 - **No identity**: a VALID signature binds nothing to a real-world signer;
   there are no certificates, trust or revocation.
 - **Key type**: `pkeyutl -sign` also works with Ed25519 and RSA keys; the
   provider type check is mandatory and tested.
 - **Hedged signing**: signatures of one message differ by design.
+
+### Residual risks of `secure`
+
+- The residual risks of `kem` (descendant processes, unencrypted private
+  keys, best-effort cleanup, PATH and input trust, trusted provider and parent
+  directory) apply unchanged. A hostile provider can produce any envelope or
+  plaintext, and a hostile same-user process can read the private staging
+  files.
+- **Provider does not enforce the profile**: OpenSSL decrypts CBC, other
+  parameter sets and extra recipients. The fixed, offset-chained `asn1parse`
+  inspection contract is the only enforcement; it is not a general ASN.1
+  parser and trusts the provider's structure dump.
+- **Unauthenticated plaintext**: recovered plaintext is staged privately and
+  published by a no-overwrite hard link only after provider success, a regular
+  0600 staging file and the exact expected size. Abrupt termination may leave
+  private staging files.
+- **No sender authentication**: anyone with the recipient certificate can
+  create a valid envelope; decryption is not signature verification.
+- **No recipient trust**: only key type, key usage and expiry are checked; the
+  chain, trust anchor, revocation and not-before date are not.
+- **No forward secrecy**; no secure erasure; key files are unencrypted.
+- Decryption failure is reported conservatively and is not proof of tampering.
 
 ### Residual risks of `migrate`
 
@@ -263,9 +290,12 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
 
-- Provide confidentiality, integrity or authenticity for any data.
-- Implement cryptographic algorithms or protocols. (`kem` and `sig` delegate
-  ML-KEM and ML-DSA to OpenSSL, `radar` and `lab` delegate TLS and certificates; none of it is
+- Provide production-qualified confidentiality, integrity or authenticity for
+  any data. (`secure` delegates CMS encryption to OpenSSL; it does not
+  authenticate senders, validate recipient certificates or provide forward
+  secrecy.)
+- Implement cryptographic algorithms or protocols. (`kem`, `sig` and `secure` delegate
+  ML-KEM, ML-DSA and CMS to OpenSSL, `radar` and `lab` delegate TLS and certificates; none of it is
   production-qualified.)
 - Assess cryptographic usage, risk or migration readiness in other systems.
   `scan` only reports textual occurrences of registry identifiers in local
