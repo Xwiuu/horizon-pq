@@ -313,21 +313,35 @@ struct Workspace {
 
 impl Workspace {
     fn create(dir: PathBuf) -> Result<Self, String> {
-        let failed = || format!("cannot create output directory '{}'", shown(&dir));
         DirBuilder::new()
             .mode(0o700)
             .create(&dir)
-            .map_err(|_| failed())?;
+            .map_err(|_| format!("cannot create output directory '{}'", shown(&dir)))?;
         let workspace = Self {
-            dir: dir.clone(),
+            dir,
             created: Vec::new(),
         };
-        let private = fs::metadata(&dir).is_ok_and(|m| m.permissions().mode() & 0o077 == 0);
-        if private {
-            Ok(workspace)
+        match workspace.verify_private() {
+            Ok(()) => Ok(workspace),
+            Err(message) => {
+                workspace.cleanup();
+                Err(message)
+            }
+        }
+    }
+
+    /// The directory mode must be exactly 0700, at creation and again after
+    /// the last provider call.
+    fn verify_private(&self) -> Result<(), String> {
+        let exact = fs::metadata(&self.dir)
+            .is_ok_and(|metadata| metadata.permissions().mode() & 0o777 == 0o700);
+        if exact {
+            Ok(())
         } else {
-            workspace.cleanup();
-            Err(failed())
+            Err(format!(
+                "output directory '{}' is not private",
+                shown(&self.dir)
+            ))
         }
     }
 
@@ -340,7 +354,7 @@ impl Workspace {
             .create_new(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|_| format!("cannot create output directory '{}'", shown(&self.dir)))?;
+            .map_err(|_| format!("cannot create output file '{}'", shown(&path)))?;
         self.created.push(name);
         Ok(path)
     }
@@ -454,6 +468,7 @@ fn keygen(set: Set, out_dir: &OsStr) -> Result<String, String> {
             return Err("provider produced an invalid public.pem".to_owned());
         }
         let public_size = ws.artifact("public.pem")?;
+        ws.verify_private()?;
         let d = shown(&ws.dir);
         Ok(format!(
             "HORIZON-PQ ML-KEM key generation\nOperation: keygen\nAlgorithm: {}\n\
@@ -520,6 +535,7 @@ fn encaps(public_key: &OsStr, out_dir: &OsStr) -> Result<String, String> {
         )?;
         let ct_size = ws.artifact_of_size("ciphertext.bin", set.ciphertext_size())?;
         ws.artifact_of_size("shared-secret.bin", SECRET_SIZE)?;
+        ws.verify_private()?;
         let d = shown(&ws.dir);
         Ok(format!(
             "HORIZON-PQ ML-KEM encapsulation\nOperation: encaps\nAlgorithm: {}\n\
@@ -586,6 +602,7 @@ fn decaps(private_key: &OsStr, ciphertext: &OsStr, out_dir: &OsStr) -> Result<St
             "decapsulation",
         )?;
         ws.artifact_of_size("shared-secret.bin", SECRET_SIZE)?;
+        ws.verify_private()?;
         let d = shown(&ws.dir);
         Ok(format!(
             "HORIZON-PQ ML-KEM decapsulation\nOperation: decaps\nAlgorithm: {}\n\
@@ -609,16 +626,15 @@ fn limitations(decaps: bool) -> String {
     if decaps {
         out.push_str(
             "  ML-KEM decapsulation uses implicit rejection: a modified ciphertext or a\n\
-             \x20 different private key yields a different shared secret without an error.\n\
+             \x20 different private key may yield a different shared secret without an error.\n\
              \x20 Completion does not prove ciphertext authenticity, recipient identity or\n\
              \x20 agreement with the sender.\n",
         );
     }
     out.push_str(
         "  No authentication, key confirmation or authenticated key exchange is\n\
-         \x20 performed; compare secrets out of band only by an agreed protocol.\n\
-         \x20 The private key is stored unencrypted; file permissions alone do not\n\
-         \x20 provide comprehensive key protection. Files are not securely erased.\n\
+         \x20 performed. The private key is stored unencrypted; file permissions alone do\n\
+         \x20 not provide comprehensive key protection. Files are not securely erased.\n\
          \x20 The ML-KEM primitive is provided by OpenSSL; HORIZON-PQ implements no\n\
          \x20 cryptography and claims no FIPS 140 module validation. Experimental: not\n\
          \x20 qualified for production cryptographic protection.\n",
