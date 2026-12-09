@@ -390,7 +390,7 @@ impl Workspace {
     }
 
     /// Removes only the files this operation created, then the directory.
-    fn cleanup(&self) -> bool {
+    pub(crate) fn cleanup(&self) -> bool {
         let mut complete = true;
         for name in &self.created {
             let removed = fs::remove_file(self.dir.join(name));

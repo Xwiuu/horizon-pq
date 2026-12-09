@@ -26,6 +26,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq secure --help
        horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
        horizon-pq secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof --help
+       horizon-pq proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]
+       horizon-pq proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof verify <BUNDLE> --public-key <FILE>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -38,6 +42,7 @@ Commands:
   kem        Run experimental ML-KEM key operations through OpenSSL
   sig        Run experimental ML-DSA signing and verification through OpenSSL
   secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL
+  proof      Create, sign and verify offline migration evidence bundles through OpenSSL
 
 Options:
   --help     Print help and exit
@@ -64,6 +69,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq secure --help
        horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
        horizon-pq secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof --help
+       horizon-pq proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]
+       horizon-pq proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>
+       horizon-pq proof verify <BUNDLE> --public-key <FILE>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
