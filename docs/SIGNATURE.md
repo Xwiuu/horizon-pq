@@ -100,8 +100,11 @@ printed on stdout (stderr stays empty) with a `Reason:` line; a failure to
 write that report is exit 1. Other exit codes: 0 keygen or sign complete, 1
 runtime, provider, filesystem, timeout, artifact or output failure, 2 usage.
 
-**INVALID limitation.** INVALID means the provider's verification call did not
-succeed for well-formed, type-checked inputs. HORIZON-PQ cannot tell a
+**INVALID limitation.** INVALID means verification did not succeed for
+well-formed, type-checked inputs, and the result may include an internal
+provider verification error; INVALID alone does not prove tampering or a
+forged signature. The fail-closed behaviour and exit status 3 are unchanged.
+Specifically, the provider's verification call did not succeed. HORIZON-PQ cannot tell a
 mathematically invalid signature from a failure inside that call. INVALID is
 never reported for input, key or provider-startup errors; those are exit 1
 (for example an unopenable signature file makes the provider exit 1 with an

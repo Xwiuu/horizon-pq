@@ -2,9 +2,9 @@
 
 > **Status: experimental, pre-alpha.**
 > **The current version performs experimental ML-KEM and ML-DSA operations
-> through OpenSSL and provides no production-qualified cryptographic
-> protection.** It does not encrypt anything. Do not use it to secure data,
-> systems or communications.
+> and CMS file encryption through OpenSSL and provides no production-qualified
+> cryptographic protection.** Do not use it to secure data, systems or
+> communications.
 
 HORIZON-PQ is an open-source post-quantum security engineering project
 written in Rust. Its long-term mission is to help engineers understand and
@@ -69,15 +69,26 @@ negotiation inspector and a TLS experiment laboratory:
   generation, signing and verification through the local OpenSSL executable
   (3.5.0 or later): pure ML-DSA, empty context, hedged signing. Signature
   sizes are 2420, 3309 and 4627 bytes. New 0700 output directories, 0600
-  files, no overwrite; verify writes nothing and exits 3 for INVALID. A valid
+  files, no overwrite; verify writes nothing and exits 3 for INVALID, which
+  means verification did not succeed (it may include an internal provider
+  error) and alone does not prove tampering. A valid
   signature does not establish identity or trust, and private keys are stored
   unencrypted. No FIPS validation is claimed. See
   [docs/SIGNATURE.md](docs/SIGNATURE.md).
+- `horizon-pq secure encrypt|decrypt`: experimental authenticated file
+  encryption to one recipient certificate as one fixed CMS profile
+  (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo, HKDF-SHA256, AES-256 key
+  wrap, AES-256-GCM) through the local OpenSSL executable. The envelope is
+  checked against the profile before decryption, recovered plaintext is staged
+  privately and published only after authentication succeeds, with no
+  overwrite. It does not identify the sender, validate the recipient
+  certificate chain, trust or revocation, or provide forward secrecy. No FIPS
+  validation is claimed. See [docs/SECURE_DATA.md](docs/SECURE_DATA.md).
 - Unit tests for the registry data, the discovery engine, the risk rules,
   the radar parsers and the laboratory, and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- `kem` and `sig` run `openssl` subprocesses, are offline, and write only new
+- `kem`, `sig` and `secure` run `openssl` subprocesses, are offline, and write only new
   private output directories you name (`sig verify` writes nothing).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk` and
@@ -160,6 +171,8 @@ cargo test --locked
 | `horizon-pq sig keygen\|sign` | report on stdout, files in a new directory | 0 |
 | `horizon-pq sig verify ...` VALID / INVALID | report on stdout | 0 / 3 |
 | `sig` provider, filesystem, input or artifact failure | error on stderr | 1 |
+| `horizon-pq secure encrypt\|decrypt ...` | report on stdout, file in a new directory | 0 |
+| `secure` provider, filesystem, certificate, profile, decryption or publication failure | error on stderr | 1 |
 | unknown algorithm identifier | error on stderr | 2 |
 | `scan`, `risk scan` or `migrate analyze` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan`, `risk scan` or `migrate analyze` directory cannot be accessed or read | error on stderr | 1 |
@@ -229,6 +242,9 @@ provider requirement and connects to nothing outside your host. See
   rejection, trust assumptions and limitations.
 - [docs/SIGNATURE.md](docs/SIGNATURE.md): ML-DSA operations, signing mode,
   verification outcomes, artifacts, trust assumptions and limitations.
+- [docs/SECURE_DATA.md](docs/SECURE_DATA.md): CMS file encryption profile,
+  profile validation, authenticated plaintext publication, trust and
+  limitations.
 - [docs/LAB.md](docs/LAB.md): TLS experiment laboratory, scenarios,
   measurements and limitations.
 - [docs/RADAR.md](docs/RADAR.md): TLS 1.3 negotiation inspector, provider
