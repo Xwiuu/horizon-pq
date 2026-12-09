@@ -625,3 +625,31 @@ fn limitations(decaps: bool) -> String {
     );
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_to_pre_create_a_file_names_that_file() {
+        let dir = env::temp_dir().join(format!("hpq-kem-unit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).expect("create");
+        let existing = dir.join("private.pem");
+        fs::write(&existing, b"x").expect("write");
+        let mut workspace = Workspace {
+            dir: dir.clone(),
+            created: Vec::new(),
+        };
+        let result = workspace.precreate("private.pem");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            result,
+            Err(format!(
+                "cannot create output file '{}'",
+                existing.display()
+            ))
+        );
+        assert!(workspace.created.is_empty());
+    }
+}
