@@ -1029,12 +1029,10 @@ fn missing_and_unsafe_input_files_are_rejected() {
             &verify_args(&keys.public, &keys.message, file),
             &expect("signature"),
         );
-        if what != "is not a regular file" || file == &dir {
-            assert_failure(
-                &verify_args(file, &keys.message, &signature),
-                &expect("public key"),
-            );
-        }
+        assert_failure(
+            &verify_args(file, &keys.message, &signature),
+            &expect("public key"),
+        );
     }
     assert!(!out.exists());
 }
@@ -1497,8 +1495,6 @@ fn provider_arguments_are_exactly_the_frozen_ones() {
             .collect()
     };
     let words = |line: &str| -> Vec<String> { line.split(' ').map(str::to_owned).collect() };
-    let real = text(&real_openssl()).to_owned();
-    let _ = real;
     let tmp = TempDir::new();
 
     let provider = fake(log);
