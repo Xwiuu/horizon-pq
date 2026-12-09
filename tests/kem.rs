@@ -1218,7 +1218,7 @@ fn provider_resolution_and_version_failures_are_exit_1() {
             &empty.0,
             &["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)],
         ),
-        "KEM provider not found: no 'openssl' executable on PATH",
+        "OpenSSL provider not found: no 'openssl' executable on PATH",
     );
     for script in [
         "echo 'OpenSSL 3.4.9 1 Jan 2025'",
@@ -1231,7 +1231,7 @@ fn provider_resolution_and_version_failures_are_exit_1() {
                 &fake(script).0,
                 &["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)],
             ),
-            "unsupported KEM provider: OpenSSL 3.5.0 or later is required",
+            "unsupported OpenSSL provider: OpenSSL 3.5.0 or later is required",
         );
     }
     assert_failure(
@@ -1248,7 +1248,10 @@ fn provider_resolution_and_version_failures_are_exit_1() {
             &broken.0,
             &["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)],
         ),
-        &format!("cannot run KEM provider '{}/openssl'", broken.0.display()),
+        &format!(
+            "cannot run OpenSSL provider '{}/openssl'",
+            broken.0.display()
+        ),
     );
     assert!(!out.exists());
 }

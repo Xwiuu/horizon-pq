@@ -5,6 +5,7 @@ mod migration;
 mod radar;
 mod registry;
 mod risk;
+mod secure;
 mod signature;
 
 use std::env;
@@ -81,6 +82,15 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " sig verify --public-key <FILE> --input <FILE> --signature <FILE>\n",
+            "       ",
+            name!(),
+            " secure --help\n",
+            "       ",
+            name!(),
+            " secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
         )
     };
 }
@@ -194,6 +204,22 @@ macro_rules! sig_usage {
     };
 }
 
+macro_rules! secure_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " secure --help\n",
+            "       ",
+            name!(),
+            " secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>\n",
+            "       ",
+            name!(),
+            " secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>\n",
+        )
+    };
+}
+
 macro_rules! registry_usage {
     () => {
         concat!(
@@ -227,6 +253,7 @@ const HELP: &str = concat!(
     "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
     "  kem        Run experimental ML-KEM key operations through OpenSSL\n",
     "  sig        Run experimental ML-DSA signing and verification through OpenSSL\n",
+    "  secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -459,6 +486,37 @@ const SIG_HELP: &str = concat!(
     "  2  Usage error\n",
     "  3  Signature INVALID\n",
 );
+const SECURE_USAGE: &str = secure_usage!();
+const SECURE_HELP: &str = concat!(
+    "Encrypt a file to one recipient certificate and decrypt it with the private key,\n",
+    "as one fixed CMS profile (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo,\n",
+    "HKDF-SHA256, AES-256 key wrap, AES-256-GCM) through the OpenSSL provider found\n",
+    "on PATH: OpenSSL 3.6.0 or later (verified with 4.0.3). HORIZON-PQ implements\n",
+    "no cryptography. Experimental: not qualified for production cryptographic\n",
+    "protection. Offline.\n",
+    "\n",
+    secure_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  --recipient <CERTIFICATE>  Recipient X.509 certificate, PEM, holding an\n",
+    "                             ML-KEM-768 public key\n",
+    "  --private-key <FILE>       Recipient ML-KEM-768 private key, unencrypted\n",
+    "                             PKCS#8 PEM\n",
+    "  --input <FILE>             encrypt: file to encrypt, at most 16777216 bytes\n",
+    "                             decrypt: DER envelope, at most 17825792 bytes\n",
+    "  --out-dir <DIRECTORY>      New directory to create with mode 0700; it must not\n",
+    "                             exist and its parent must exist\n",
+    "\n",
+    "Output files, mode 0600:\n",
+    "  encrypt  envelope.der\n",
+    "  decrypt  plaintext.bin (published only after authentication succeeds)\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Requested operation completed\n",
+    "  1  Provider missing or unsupported, provider failure, timeout, output limit,\n",
+    "     filesystem, certificate, profile, decryption or publication failure\n",
+    "  2  Usage error\n",
+);
 const SHOW_DISCLAIMER: &str =
     "Informational only. Standardization is not implementation validation or certification.\n";
 
@@ -485,6 +543,9 @@ fn main() -> ExitCode {
         }
         if first == "sig" {
             return finish(sig(rest));
+        }
+        if first == "secure" {
+            return finish(secure(rest));
         }
     }
     match run(&args) {
@@ -1618,6 +1679,17 @@ fn sig(args: &[OsString]) -> Outcome {
             Err(message) => Outcome::error(1, message),
         },
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{SIG_USAGE}")),
+    }
+}
+
+fn secure(args: &[OsString]) -> Outcome {
+    match secure::parse(args) {
+        Ok(secure::Command::Help) => Outcome::success(SECURE_HELP.to_owned()),
+        Ok(command) => match secure::run(&command) {
+            Ok(report) => Outcome::success(report),
+            Err(message) => Outcome::error(1, message),
+        },
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{SECURE_USAGE}")),
     }
 }
 

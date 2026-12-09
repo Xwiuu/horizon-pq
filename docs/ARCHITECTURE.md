@@ -16,6 +16,9 @@ src/kem.rs          ML-KEM orchestration through OpenSSL (parsing, input and
                     output safety, bounded provider calls, reports)
 src/signature.rs    ML-DSA orchestration through OpenSSL (parsing, signing,
                     verification contract; reuses the kem helpers)
+src/secure.rs       CMS file encryption orchestration through OpenSSL (parsing,
+                    strict envelope profile inspection, private staging and
+                    publication; reuses the kem helpers)
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
@@ -151,8 +154,22 @@ arguments -> lab::parse -> lab::compare -> resolve openssl, version
           -> render -> remove directory -> main.rs -> stdout / stderr / exit code
 ```
 
+Data flow of `secure`:
+
+```text
+encrypt: arguments -> secure::parse -> input checks -> resolve openssl, version
+         -> new 0700 directory -> x509 (key, usage, expiry) -> cms -encrypt
+         -> asn1parse -> strict profile inspection -> remove temporary copy
+         -> main.rs -> stdout / stderr / exit code
+decrypt: arguments -> secure::parse -> input checks -> resolve openssl, version
+         -> new 0700 directory -> x509 + pkey (key, usage, key match)
+         -> copy envelope -> asn1parse -> strict profile inspection
+         -> cms -decrypt into private staging -> size and mode check
+         -> hard link to plaintext.bin -> remove staging -> stdout / exit code
+```
+
 There are no libraries, configuration files or persistent state. The only
-files written are the artifacts of `kem` and `sig` (new private directories
+files written are the artifacts of `kem`, `sig` and `secure` (new private directories
 the user names; `sig verify` writes none) and the temporary laboratory
 certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk` and `migrate` are offline
 and start no subprocess; `scan`, `risk scan` and `migrate analyze` only read files and
@@ -173,7 +190,8 @@ separate concerns, for example:
 - **Cryptographic operations**: signatures, hybrid schemes and key
   management, delegated to reviewed providers. (Experimental ML-KEM
   operations exist in `src/kem.rs` since HPQ-S07 and experimental ML-DSA
-  signatures in `src/signature.rs` since HPQ-S08; nothing else.)
+  signatures in `src/signature.rs` since HPQ-S08, and CMS file encryption
+  in `src/secure.rs` since HPQ-S10; nothing else.)
 - **Research**: experimental simulation and entropy studies.
 
 Apart from the textual discovery and HNDL indicator above, these boundaries
@@ -204,7 +222,10 @@ and writes the provider's output straight into private files it pre-created
 (see [KEM.md](KEM.md)). Since HPQ-S08, `sig` delegates ML-DSA key
 generation, signing and verification (FIPS 204) the same way and shares the
 output-safety and provider-call helpers of `kem` (see
-[SIGNATURE.md](SIGNATURE.md)). `radar`
+[SIGNATURE.md](SIGNATURE.md)). Since HPQ-S10, `secure` delegates CMS
+AuthEnvelopedData creation and opening (ML-KEM-768, AES-256-GCM) to the same
+provider, validates the envelope against a fixed profile and stages recovered
+plaintext privately (see [SECURE_DATA.md](SECURE_DATA.md)). `radar`
 and `lab` delegate the TLS handshake, certificate verification and (for `lab`)
 certificate generation to the installed OpenSSL executable, a runtime
 requirement of those commands only. When

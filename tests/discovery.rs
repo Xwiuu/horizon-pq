@@ -47,6 +47,9 @@ Usage: horizon-pq [--help | --version]
        horizon-pq sig keygen <ALGORITHM> --out-dir <DIRECTORY>
        horizon-pq sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
        horizon-pq sig verify --public-key <FILE> --input <FILE> --signature <FILE>
+       horizon-pq secure --help
+       horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq secure decrypt --recipient <CERTIFICATE> --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
 ";
 
 const LIMITATIONS: &str = "
