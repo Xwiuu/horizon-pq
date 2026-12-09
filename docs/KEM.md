@@ -66,6 +66,12 @@ never changed.
 | encaps | `ciphertext.bin` (raw), `shared-secret.bin` (raw, 32 bytes) |
 | decaps | `shared-secret.bin` (raw, 32 bytes) |
 
+The directory mode must be exactly 0700 when it is created and again after the
+last provider call; otherwise the command fails with `output directory '<path>'
+is not private` and cleans up. Reports print modes only after that check
+passed. A file that cannot be pre-created fails with `cannot create output
+file '<path>'`.
+
 The directory appears when it is created; its contents are complete only when
 the command exits 0. On any failure after creation, only the files this
 operation created are removed, then the directory (never recursively). If
@@ -101,13 +107,45 @@ Completion therefore does **not** prove ciphertext authenticity, recipient
 identity or agreement with the sender; the decaps report says
 `Agreement: NOT VERIFIED`.
 
+## Randomness
+
+HORIZON-PQ passes no `-pkeyopt`, `-rand`, seed or other randomness parameter
+to the provider; all randomness comes from OpenSSL's default generator. Tests
+check that repeated key generations and encapsulations differ, which is a
+sanity check and not evidence of generator quality.
+
+## What is validated by whom
+
+| Check | Provider (OpenSSL) | HORIZON-PQ |
+|---|---|---|
+| Key decoding (PEM, PKCS#8, SPKI) | yes | no ASN.1 parsing |
+| Key type and parameter set | reports it (`-text_pub` first line) | requires exactly an ML-KEM line; for keygen it must equal the request |
+| PEM public key header | no (`-pubin` also accepts a private PEM) | yes, first 64 bytes |
+| Encrypted private key | fails (`-passin pass:`, no prompt) | maps to `key type check` failure |
+| Ciphertext size | rejects wrong sizes | checks 768/1088/1568 before creating anything |
+| Shared-secret size | produces it | requires 32 bytes |
+| Input file type, size, symlink | no | regular file, no symlink, at most 16384 bytes |
+| Output file type, size, mode | no | regular, non-empty, expected size, mode 0600; directory 0700 |
+| Key mathematics, randomness | yes | no |
+
 ## Provider and filesystem trust
 
 - The `openssl` executable is the first one on the absolute directories of
-  `PATH`; that `PATH` and executable are trusted.
+  `PATH`. Every absolute `PATH` entry and the resolved `openssl` must be
+  trusted and not writable by untrusted principals. A hijacked `PATH` would
+  be handed the private-key file path (HORIZON-PQ never passes the contents)
+  and would control all provider output, including the reported version.
+  Resolution is not race-free.
+- Input files and their directories are assumed trusted. The Rust checks
+  (symlink, regular file, size, PEM header) are best effort against
+  non-concurrent threats, because the provider re-opens the same path
+  afterwards (a check-then-use window). Race-free confinement is not claimed.
+- Only the frozen file names are created in the output directory. The size
+  of each provider write is bounded only by the trusted-provider assumption;
+  artifacts with an unexpected size are rejected and removed by cleanup.
 - Each call runs with an empty environment, null stdin, a 10 second deadline
-  and at most 262144 bytes of output; on a violation the child is killed and
-  reaped. At most four calls run per operation, one after another. Provider
+  and at most 262144 bytes of output (stdout and stderr together); on a
+  violation the child is killed and reaped. At most four calls run per operation, one after another. Provider
   stderr and stdout are never printed. File arguments are absolute paths.
 - The parent directory is assumed trusted: no concurrent hostile change by
   another process of the same user. Race-free confinement is not claimed.

@@ -312,4 +312,4 @@ A finding of a `quantum-vulnerable` algorithm does not mean the scanned
 application is vulnerable, and a finding of a `post-quantum-design` algorithm
 does not mean it is protected. Use findings as pointers for manual review,
 together with the registry's own limitations (see [REGISTRY.md](REGISTRY.md)).
-HORIZON-PQ still provides no cryptographic protection.
+HORIZON-PQ still provides no production-qualified cryptographic protection.

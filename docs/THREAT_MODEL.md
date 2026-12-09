@@ -211,6 +211,10 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Unencrypted private keys**: `private.pem` is protected by file permissions
   only; no password protection, no secure erasure, no memory zeroization.
 - **Cleanup**: best effort; a crash or kill can leave a partial directory.
+- **PATH and input trust**: every absolute `PATH` entry and the resolved
+  `openssl` must be trusted (a hijack controls all provider output and sees
+  the private-key path); input files and their directories are trusted, and
+  the Rust checks have a check-then-use window against the provider.
 - **Trusted provider and parent directory**: a malicious `openssl` on `PATH`
   or a concurrent attacker with the same user's rights in the parent
   directory is not defended against; race-free confinement is not claimed.
