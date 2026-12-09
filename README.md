@@ -13,19 +13,20 @@ testing, post-quantum key management, hybrid cryptography, cryptographic
 agility, migration verification and isolated quantum research.
 
 Only a first, limited textual discovery, a first, algorithm-level HNDL
-planning indicator and a single-endpoint TLS 1.3 negotiation observation
-exist today (see below); the other capabilities do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
+planning indicator, a single-endpoint TLS 1.3 negotiation observation and a
+local loopback TLS experiment laboratory exist today (see below); the other
+capabilities do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
 planned missions; a roadmap entry is not a commitment or an implementation.
 
 ## Current implementation status
 
 Version `0.1.0` contains the engineering foundation, a cryptographic registry,
-a textual discovery scanner, an informational HNDL assessment and a TLS 1.3
-negotiation inspector:
+a textual discovery scanner, an informational HNDL assessment, a TLS 1.3
+negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk` and `radar` commands.
+  `registry`, `scan`, `risk`, `radar` and `lab` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -45,12 +46,20 @@ negotiation inspector:
   hybrid post-quantum or unknown. It says nothing about post-quantum
   authentication and is not a security verdict. See
   [docs/RADAR.md](docs/RADAR.md).
-- Unit tests for the registry data, the discovery engine, the risk rules and
-  the radar parsers, and integration tests that run the compiled binary.
+- `horizon-pq lab compare`: an experimental, local-only comparison of TLS 1.3
+  handshakes with `x25519` and `X25519MLKEM768` between an OpenSSL server and
+  client on 127.0.0.1, through a relay that applies one fixed stream
+  scenario. Its results say nothing about real networks or production
+  compatibility. See [docs/LAB.md](docs/LAB.md).
+- Unit tests for the registry data, the discovery engine, the risk rules,
+  the radar parsers and the laboratory, and integration tests that run the compiled binary.
 - No third-party dependencies; Rust standard library only.
 - No unsafe code (`unsafe_code = "forbid"`).
-- Only `radar probe` uses the network and runs a subprocess (`openssl`);
-  `registry`, `scan` and `risk` are offline. HORIZON-PQ writes no files.
+- Only `radar probe` and `lab compare` run subprocesses (`openssl`) and use
+  sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
+  command that reaches other hosts, and `registry`, `scan` and `risk` are
+  offline. The only files written are the ephemeral certificates and key of
+  `lab compare`, in a private temporary directory that it removes.
   `scan` and `risk scan` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
   `--ca-file` and its own configuration and trust store.
@@ -69,8 +78,8 @@ edition.
 cargo build --locked --release
 ```
 
-Run the tests. The `radar` tests require OpenSSL 3.5.0 or later on `PATH`
-and loopback networking:
+Run the tests. The `radar` and `lab` tests require OpenSSL 3.5.0 or later on
+`PATH` and loopback networking:
 
 ```bash
 cargo test --locked
@@ -95,6 +104,8 @@ cargo test --locked
 ./target/release/horizon-pq risk --help
 ./target/release/horizon-pq radar probe localhost --port 48443 --ca-file ca.pem
 ./target/release/horizon-pq radar --help
+./target/release/horizon-pq lab compare --scenario baseline --runs 3
+./target/release/horizon-pq lab --help
 ```
 
 | Invocation | Output | Exit code |
@@ -113,6 +124,10 @@ cargo test --locked
 | `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
 | `horizon-pq radar --help` | radar help on stdout | 0 |
 | `radar probe` provider, connection, verification, limit or evidence failure | error on stderr | 1 |
+| `horizon-pq lab compare --scenario <SCENARIO> --runs <COUNT>` | experiment report on stdout | 0 if every attempt verified or ended by the injected condition |
+| `horizon-pq lab --help` | lab help on stdout | 0 |
+| `lab compare` unexpected attempt outcome | report on stdout, error on stderr | 1 |
+| `lab compare` provider, laboratory or deadline failure | error on stderr | 1 |
 | unknown algorithm identifier | error on stderr | 2 |
 | `scan` or `risk scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan` or `risk scan` directory cannot be accessed or read | error on stderr | 1 |
@@ -158,11 +173,18 @@ you are authorized to connect to. It needs OpenSSL 3.5.0 or later at run
 time (verified with 4.0.3 on Fedora 45) and trusts the `openssl` executable
 found on your `PATH`. See [docs/RADAR.md](docs/RADAR.md).
 
+`lab compare` takes one of the scenarios `baseline`, `latency`, `chunking`,
+`byte-budget` or `disconnect` and 1 to 20 runs per group. It has the same
+provider requirement and connects to nothing outside your host. See
+[docs/LAB.md](docs/LAB.md).
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
 - [docs/DISCOVERY.md](docs/DISCOVERY.md): discovery engine, limits and
   limitations.
+- [docs/LAB.md](docs/LAB.md): TLS experiment laboratory, scenarios,
+  measurements and limitations.
 - [docs/RADAR.md](docs/RADAR.md): TLS 1.3 negotiation inspector, provider
   contract, trust and limits.
 - [docs/REGISTRY.md](docs/REGISTRY.md): cryptographic registry specification
