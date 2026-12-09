@@ -18,6 +18,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq kem keygen <ALGORITHM> --out-dir <DIRECTORY>
        horizon-pq kem encaps --public-key <FILE> --out-dir <DIRECTORY>
        horizon-pq kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig --help
+       horizon-pq sig keygen <ALGORITHM> --out-dir <DIRECTORY>
+       horizon-pq sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig verify --public-key <FILE> --input <FILE> --signature <FILE>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -27,6 +31,7 @@ Commands:
   radar      Observe the TLS 1.3 key agreement negotiated with one endpoint
   lab        Compare TLS 1.3 key agreement experiments on local loopback
   kem        Run experimental ML-KEM key operations through OpenSSL
+  sig        Run experimental ML-DSA signing and verification through OpenSSL
 
 Options:
   --help     Print help and exit
@@ -45,6 +50,10 @@ Usage: horizon-pq [--help | --version]
        horizon-pq kem keygen <ALGORITHM> --out-dir <DIRECTORY>
        horizon-pq kem encaps --public-key <FILE> --out-dir <DIRECTORY>
        horizon-pq kem decaps --private-key <FILE> --ciphertext <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig --help
+       horizon-pq sig keygen <ALGORITHM> --out-dir <DIRECTORY>
+       horizon-pq sig sign --private-key <FILE> --input <FILE> --out-dir <DIRECTORY>
+       horizon-pq sig verify --public-key <FILE> --input <FILE> --signature <FILE>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
