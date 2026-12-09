@@ -1125,7 +1125,7 @@ fn hostile_paths_are_escaped_in_reports_and_diagnostics() {
     assert_ok(&output);
     let report = stdout(&output);
     assert!(!report.contains('\u{1b}') && !report.contains('\u{7}'));
-    assert!(report.contains("bad\\u{1b}[31m\\nname"));
+    assert!(report.contains("bad\\u{1b}[31m\\u{a}name"));
     let missing = tmp.join("gone\u{1b}[0m");
     let output = sign_args(&keys.private, &missing, &tmp.join("o2"));
     assert!(!stderr(&output).contains('\u{1b}'));
