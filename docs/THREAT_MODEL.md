@@ -286,6 +286,24 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Residual risks of `scan`** apply to `migrate analyze` (TOCTOU, ancestor
   symbolic links, access times, privileges, file names in reports).
 
+### Residual risks of `policy`
+
+- An outcome is a project-defined advisory label derived from the identifier
+  and a declared usage. A wrong or hostile declared usage yields a wrong
+  outcome; `PERMITTED` is not a security guarantee and `RESTRICTED` is not
+  permission. `CONTEXT_REQUIRED` is deliberately never positive.
+- The profiles are HORIZON-PQ experimental internal policies, not NIST,
+  CNSA, government or regulatory profiles; they certify nothing.
+- `policy scan` findings are textual matches: a reference may not be real
+  use, real use may not be found, and a directory without findings is not
+  evidence of compliance or security.
+- Implementation coverage is static; provider status is `NOT_CHECKED` or
+  `NOT_APPLICABLE`, never `AVAILABLE`. Policy commands start no subprocess,
+  open no network connection and write no file, so a hostile provider on
+  `PATH` is not reachable from them.
+- Hybrid constructions are not modeled (HPQ-S09 deferred).
+- Nothing is enforced: other commands ignore the policy.
+
 ## Security non-goals
 
 For version `0.1.0`, HORIZON-PQ does not aim to:
