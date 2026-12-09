@@ -313,6 +313,15 @@ struct Workspace {
 
 impl Workspace {
     fn create(dir: PathBuf) -> Result<Self, String> {
+        Self::create_with(dir, Self::verify_private)
+    }
+
+    /// `create` with the mode verification injected, so a failed cleanup after
+    /// a failed verification can be tested.
+    fn create_with(
+        dir: PathBuf,
+        verify: impl FnOnce(&Self) -> Result<(), String>,
+    ) -> Result<Self, String> {
         DirBuilder::new()
             .mode(0o700)
             .create(&dir)
@@ -321,13 +330,21 @@ impl Workspace {
             dir,
             created: Vec::new(),
         };
-        match workspace.verify_private() {
+        match verify(&workspace) {
             Ok(()) => Ok(workspace),
-            Err(message) => {
-                workspace.cleanup();
-                Err(message)
-            }
+            Err(message) => Err(workspace.failed(message)),
         }
+    }
+
+    /// Cleans up after a failure; a cleanup that cannot finish is reported.
+    fn failed(&self, mut message: String) -> String {
+        if !self.cleanup() {
+            message.push_str(&format!(
+                "\nerror: incomplete output left at '{}'",
+                shown(&self.dir)
+            ));
+        }
+        message
     }
 
     /// The directory mode must be exactly 0700, at creation and again after
@@ -397,15 +414,7 @@ fn within(
     body: impl FnOnce(&mut Workspace) -> Result<String, String>,
 ) -> Result<String, String> {
     let mut workspace = Workspace::create(dir)?;
-    body(&mut workspace).map_err(|mut message| {
-        if !workspace.cleanup() {
-            message.push_str(&format!(
-                "\nerror: incomplete output left at '{}'",
-                shown(&workspace.dir)
-            ));
-        }
-        message
-    })
+    body(&mut workspace).map_err(|message| workspace.failed(message))
 }
 
 fn p(path: &Path) -> &OsStr {
@@ -645,6 +654,29 @@ fn limitations(decaps: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_incomplete_cleanup_after_a_failed_mode_check_is_reported() {
+        let parent = env::temp_dir().join(format!("hpq-kem-unit-c-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&parent);
+        fs::create_dir(&parent).expect("create");
+        let dir = parent.join("out");
+        let extra = dir.join("unexpected");
+        let result = Workspace::create_with(dir.clone(), |workspace| {
+            fs::write(workspace.dir.join("unexpected"), b"x").expect("write");
+            Err("output directory 'x' is not private".to_owned())
+        });
+        let left = (extra.exists(), dir.exists());
+        let _ = fs::remove_dir_all(&parent);
+        assert_eq!(
+            result.err(),
+            Some(format!(
+                "output directory 'x' is not private\nerror: incomplete output left at '{}'",
+                dir.display()
+            ))
+        );
+        assert_eq!(left, (true, true), "nothing else may be removed");
+    }
 
     #[test]
     fn a_failure_to_pre_create_a_file_names_that_file() {

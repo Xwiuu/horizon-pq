@@ -1800,3 +1800,38 @@ fn a_directory_created_with_a_restrictive_umask_is_not_exactly_0700() {
     );
     assert!(!out.exists());
 }
+
+#[test]
+fn an_incomplete_cleanup_is_reported_and_removes_nothing_else() {
+    let keys = pair("ML-KEM-768");
+    let tmp = TempDir::new();
+    let out = tmp.join("out");
+    // The provider drops an unexpected file into the directory, then fails.
+    let provider = fake(
+        "if [ \"$1\" = pkeyutl ]; then p=; for a; do [ \"$p\" = -out ] && o=$a; p=$a; done\n\
+         echo x > \"${o%/*}/unexpected\"; exit 1; fi\nexec {real} \"$@\"",
+    );
+    let output = hpq_with_path(
+        &provider.0,
+        &[
+            "kem",
+            "encaps",
+            "--public-key",
+            text(&keys.public),
+            "--out-dir",
+            text(&out),
+        ],
+    );
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "error: provider operation failed: encapsulation\n\
+             error: incomplete output left at '{}'\n",
+            out.display()
+        )
+    );
+    assert!(output.stdout.is_empty());
+    assert_eq!(output.status.code(), Some(1));
+    // Only the files this operation created were removed; never recursively.
+    assert_entries(&out, &["unexpected"]);
+}
