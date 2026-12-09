@@ -12,19 +12,22 @@ src/main.rs         CLI: argument handling, rendering, escaping, exit codes
 src/registry.rs     static registry data and lookup (with unit tests)
 src/discovery.rs    scan traversal and matching (with unit tests)
 src/risk.rs         HNDL scenario, arithmetic and rules (with unit tests)
+src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
+tests/migration.rs  integration tests for migrate (synthetic fixtures)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 ```
 
-The program is six source files: `main.rs` depends on `registry.rs`,
-`discovery.rs`, `risk.rs`, `radar.rs` and `lab.rs`; `lab.rs` reuses the
+The program is seven source files: `main.rs` depends on `registry.rs`,
+`discovery.rs`, `risk.rs`, `migration.rs`, `radar.rs` and `lab.rs`; `lab.rs` reuses the
 provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
-depend on `registry.rs` and not on each other. `radar.rs` uses only the
+depend on `registry.rs` and not on each other; `migration.rs` depends on
+`registry.rs` and on the usage type of `risk.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks.
 
@@ -32,7 +35,8 @@ identifiers, which a unit test checks.
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
 `--help`, `--version`, the `registry` command (`list`, `show`, `--help`),
 the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
-(`assess`, `scan`, `--help`, and the scenario options), the `radar`
+(`assess`, `scan`, `--help`, and the scenario options), the `migrate` command
+(`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `radar`
 command (`probe`, `--help`) and the `lab` command, whose arguments are parsed
 in `lab.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
@@ -69,6 +73,16 @@ arithmetic, the ordered rules R1 to R7 and their fixed rationale texts. It
 takes purposes and quantum classes only from the registry entry it is given
 and performs no I/O, printing or argument parsing.
 
+`src/migration.rs` implements the migration model described in
+[MIGRATION.md](MIGRATION.md): the declared usage, the rules M1 to M6 with
+their precedence, the migration path of quantum-vulnerable results and the
+fixed rationale, candidate and next-step texts. It is pure: it takes purposes
+and quantum classes only from the registry entry it is given, contains no
+HNDL arithmetic or rule (those stay in `risk.rs`) and performs no I/O,
+printing or argument parsing. `main.rs` parses the `migrate` options with the
+code it shares with `risk`, calls `discovery` through the same directory
+validation as `scan`, and renders the reports.
+
 `src/radar.rs` implements the inspector described in [RADAR.md](RADAR.md):
 pure host and port validation, version and evidence parsing, exact-match
 group classification and report rendering, plus the only code that touches
@@ -104,6 +118,18 @@ scan:   arguments -> main.rs (parse scenario, lstat check)
         -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
+Data flow of `migrate`:
+
+```text
+assess:  arguments -> main.rs (parse usage and optional HNDL scenario)
+         -> registry::find(id) -> migration::assess(algorithm, usage)
+         -> risk::assess(algorithm, scenario) if a scenario and not M1
+         -> main.rs (render, escape) -> stdout
+analyze: arguments -> main.rs (parse, lstat check) -> discovery::scan
+         -> migration::assess (and risk::assess) per finding, one shared usage
+         -> main.rs (render, escape) -> stdout / stderr / exit code
+```
+
 Data flow of `radar probe`:
 
 ```text
@@ -123,8 +149,8 @@ arguments -> lab::parse -> lab::compare -> resolve openssl, version
 
 There are no libraries, configuration files or persistent state. The only
 files written are the temporary laboratory certificates and key of `lab
-compare`, removed before it returns. `registry`, `scan` and `risk` are offline
-and start no subprocess; `scan` and `risk scan` only read files and
+compare`, removed before it returns. `registry`, `scan`, `risk` and `migrate` are offline
+and start no subprocess; `scan`, `risk scan` and `migrate analyze` only read files and
 directories below the directory they are given. Only `radar probe` and `lab
 compare` use threads and subprocesses; `radar probe` reaches the network
 through the provider, and `lab compare` opens loopback sockets of its own.
