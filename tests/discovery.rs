@@ -36,6 +36,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq registry <COMMAND>
        horizon-pq scan <DIRECTORY>
        horizon-pq risk <COMMAND>
+       horizon-pq migrate <COMMAND>
        horizon-pq radar <COMMAND>
        horizon-pq lab <COMMAND>
 ";
