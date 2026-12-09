@@ -233,6 +233,28 @@ fn check_not_expired(provider: &Provider, cert: &Path) -> Result<(), String> {
     }
 }
 
+/// The shared gate accepts 3.5.x, but the CMS options this command needs
+/// (`-recip_kdf`, KEMRecipientInfo) exist only from OpenSSL 3.6.0.
+fn open_cms_provider() -> Result<Provider, String> {
+    let provider = open_provider()?;
+    let mut parts = provider
+        .version
+        .strip_prefix("OpenSSL ")
+        .and_then(|rest| rest.split(' ').next())
+        .unwrap_or_default()
+        .split('.')
+        .map(|part| part.parse::<u64>().unwrap_or(0));
+    let major_minor = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    if major_minor >= (3, 6) {
+        Ok(provider)
+    } else {
+        Err(
+            "unsupported OpenSSL provider: OpenSSL 3.6.0 or later is required for secure"
+                .to_owned(),
+        )
+    }
+}
+
 /// Runs `asn1parse` on the envelope file and checks the fixed profile.
 /// Returns the length of the encrypted content.
 fn verify_profile(
@@ -267,7 +289,7 @@ fn encrypt(recipient: &OsStr, input: &OsStr, out_dir: &OsStr) -> Result<String, 
     let cert = check_certificate(recipient)?;
     let plaintext = check_input(input, "input", PLAINTEXT_LIMIT)?;
     let out = check_out_dir(out_dir)?;
-    let provider = open_provider()?;
+    let provider = open_cms_provider()?;
     within(out, |ws| {
         let found = inspect_certificate(&provider, &cert.path, ws)?;
         check_not_expired(&provider, &cert.path)?;
@@ -330,7 +352,7 @@ fn decrypt(
     let key = check_input(private_key, "private key", KEY_LIMIT)?;
     let mut envelope = check_input(input, "input", ENVELOPE_LIMIT)?;
     let out = check_out_dir(out_dir)?;
-    let provider = open_provider()?;
+    let provider = open_cms_provider()?;
     within(out, |ws| {
         let found = inspect_certificate(&provider, &cert.path, ws)?;
         let derived = call(
