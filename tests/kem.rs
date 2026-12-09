@@ -179,16 +179,15 @@ fn openssl(args: &[&str]) {
 
 const LIMITATIONS_DECAPS_ONLY: &str = "\
 \x20 ML-KEM decapsulation uses implicit rejection: a modified ciphertext or a
-  different private key yields a different shared secret without an error.
+  different private key may yield a different shared secret without an error.
   Completion does not prove ciphertext authenticity, recipient identity or
   agreement with the sender.
 ";
 
 const LIMITATIONS_COMMON: &str = "\
 \x20 No authentication, key confirmation or authenticated key exchange is
-  performed; compare secrets out of band only by an agreed protocol.
-  The private key is stored unencrypted; file permissions alone do not
-  provide comprehensive key protection. Files are not securely erased.
+  performed. The private key is stored unencrypted; file permissions alone do
+  not provide comprehensive key protection. Files are not securely erased.
   The ML-KEM primitive is provided by OpenSSL; HORIZON-PQ implements no
   cryptography and claims no FIPS 140 module validation. Experimental: not
   qualified for production cryptographic protection.
@@ -611,11 +610,13 @@ fn repeated_encapsulations_differ() {
 
 #[test]
 fn independent_key_pairs_differ() {
-    let a = pair("ML-KEM-512");
-    let b = pair("ML-KEM-512");
-    let ka = fs::read(&a.private).expect("read");
-    let kb = fs::read(&b.private).expect("read");
-    assert!(ka != kb, "private keys repeated");
+    for (algorithm, _) in SETS {
+        let a = pair(algorithm);
+        let b = pair(algorithm);
+        let ka = fs::read(&a.private).expect("read");
+        let kb = fs::read(&b.private).expect("read");
+        assert!(ka != kb, "{algorithm}: private keys repeated");
+    }
 }
 
 #[test]
@@ -1713,4 +1714,89 @@ fn the_kem_module_has_no_network_code() {
     for forbidden in ["std::net", "TcpStream", "UdpSocket", "unsafe"] {
         assert!(!source.contains(forbidden), "kem.rs mentions {forbidden}");
     }
+}
+
+#[test]
+fn no_randomness_parameters_are_ever_passed_to_the_provider() {
+    let source = include_str!("../src/kem.rs");
+    for forbidden in ["pkeyopt", "-rand", "-seed", "seed", "-engine", "-provider"] {
+        assert!(!source.contains(forbidden), "kem.rs mentions {forbidden}");
+    }
+}
+
+/// A fake provider that makes the output directory group-readable during the
+/// call named by `step`, as a hostile or buggy provider could.
+fn loosening(step: &str) -> TempDir {
+    fake(&format!(
+        "if [ \"$1\" = {step} ]; then p=; for a; do [ \"$p\" = -out ] && o=$a; [ \"$p\" = -secret ] && o=$a; p=$a; done\n\
+         /usr/bin/chmod 755 \"${{o%/*}}\"; fi\nexec {{real}} \"$@\""
+    ))
+}
+
+#[test]
+fn a_directory_that_is_not_exactly_0700_after_the_provider_ran_is_rejected() {
+    let keys = pair("ML-KEM-768");
+    let enc = encaps(&keys, "enc");
+    let tmp = TempDir::new();
+    let out = tmp.join("out");
+    let message = format!("output directory '{}' is not private", out.display());
+    let provider = loosening("pkeyutl");
+    assert_failure(
+        &hpq_with_path(
+            &provider.0,
+            &[
+                "kem",
+                "encaps",
+                "--public-key",
+                text(&keys.public),
+                "--out-dir",
+                text(&out),
+            ],
+        ),
+        &message,
+    );
+    assert!(!out.exists());
+    let output = hpq_with_path(
+        &provider.0,
+        &[
+            "kem",
+            "decaps",
+            "--private-key",
+            text(&keys.private),
+            "--ciphertext",
+            text(&enc.ciphertext),
+            "--out-dir",
+            text(&out),
+        ],
+    );
+    assert_failure(&output, &message);
+    assert!(!out.exists());
+    let provider = loosening("genpkey");
+    assert_failure(
+        &hpq_with_path(
+            &provider.0,
+            &["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)],
+        ),
+        &message,
+    );
+    assert!(!out.exists());
+    assert_entries(&tmp.0, &[]);
+}
+
+#[test]
+fn a_directory_created_with_a_restrictive_umask_is_not_exactly_0700() {
+    // umask 0200 turns the requested mode 0700 into 0500.
+    let tmp = TempDir::new();
+    let out = tmp.join("out");
+    let output = Command::new("/bin/sh")
+        .args(["-c", "umask 0200; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_horizon-pq"))
+        .args(["kem", "keygen", "ML-KEM-768", "--out-dir", text(&out)])
+        .output()
+        .expect("run");
+    assert_failure(
+        &output,
+        &format!("output directory '{}' is not private", out.display()),
+    );
+    assert!(!out.exists());
 }
