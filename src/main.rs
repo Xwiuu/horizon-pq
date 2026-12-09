@@ -3,6 +3,7 @@ mod kem;
 mod lab;
 mod migration;
 mod policy;
+mod proof;
 mod radar;
 mod registry;
 mod risk;
