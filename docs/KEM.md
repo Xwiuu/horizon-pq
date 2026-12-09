@@ -101,8 +101,8 @@ Secure erasure and crash-proof cleanup are not claimed.
 
 ML-KEM decapsulation never reports a modified ciphertext. A correctly sized
 but altered ciphertext, or a ciphertext decapsulated with a different valid
-private key, exits 0 and writes a 32-byte secret that differs from the
-sender's. A wrong-sized ciphertext is rejected by the application (exit 1).
+private key, exits 0 and may yield a different shared secret (a 32-byte
+file) without an error. A wrong-sized ciphertext is rejected by the application (exit 1).
 Completion therefore does **not** prove ciphertext authenticity, recipient
 identity or agreement with the sender; the decaps report says
 `Agreement: NOT VERIFIED`.
@@ -145,7 +145,11 @@ sanity check and not evidence of generator quality.
   artifacts with an unexpected size are rejected and removed by cleanup.
 - Each call runs with an empty environment, null stdin, a 10 second deadline
   and at most 262144 bytes of output (stdout and stderr together); on a
-  violation the child is killed and reaped. At most four calls run per operation, one after another. Provider
+  violation HORIZON-PQ kills and reaps the provider process it started.
+  Processes that the provider itself starts are not tracked and may outlive
+  it; terminating all descendants is not claimed (it would need a process
+  group kill, which the standard library cannot do without unsafe code). The
+  provider is fully trusted (see below). At most four calls run per operation, one after another. Provider
   stderr and stdout are never printed. File arguments are absolute paths.
 - The parent directory is assumed trusted: no concurrent hostile change by
   another process of the same user. Race-free confinement is not claimed.

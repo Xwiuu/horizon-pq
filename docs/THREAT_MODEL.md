@@ -208,6 +208,9 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ### Residual risks of `kem`
 
+- **Descendant processes**: on a timeout or output overflow only the provider
+  process HORIZON-PQ started is killed and reaped; processes the provider
+  itself starts are not tracked and may outlive it.
 - **Unencrypted private keys**: `private.pem` is protected by file permissions
   only; no password protection, no secure erasure, no memory zeroization.
 - **Cleanup**: best effort; a crash or kill can leave a partial directory.
@@ -219,7 +222,8 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   or a concurrent attacker with the same user's rights in the parent
   directory is not defended against; race-free confinement is not claimed.
 - **No agreement proof**: implicit rejection means decapsulation succeeds
-  with a different secret on a modified ciphertext or wrong key.
+  without an error and may yield a different shared secret on a modified
+  ciphertext or wrong key.
 - **Application checks only**: key mathematics are validated by the provider.
 
 ### Residual risks of `migrate`
