@@ -6,7 +6,7 @@
 //! HORIZON-PQ experimental internal policies, documented in `docs/POLICY.md`.
 
 use crate::migration::Usage;
-use crate::registry::{Algorithm, Purpose};
+use crate::registry::{Algorithm, PqcCategory, Purpose, QuantumClass};
 
 /// A built-in HORIZON-PQ experimental internal policy profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,12 +325,52 @@ pub struct Evaluation {
 
 /// Applies the global rules, then the profile's rules; the first match wins.
 pub fn evaluate(profile: Profile, algorithm: &Algorithm, usage: Usage) -> Evaluation {
-    let _ = (profile, algorithm, usage);
-    Evaluation {
-        rule: Rule::G2,
-        outcome: Outcome::ContextRequired,
-        purpose: None,
+    // The registry has exactly one purpose compatible with a declared usage
+    // for every entry; with several, the first is taken (never invented).
+    let purpose = if usage == Usage::Unknown {
+        None
+    } else {
+        algorithm
+            .purposes
+            .iter()
+            .copied()
+            .find(|&purpose| usage.is_compatible(purpose))
+    };
+    let result = |rule: Rule| Evaluation {
+        rule,
+        outcome: rule.outcome(),
+        purpose,
+    };
+    if usage != Usage::Unknown && purpose.is_none() {
+        return result(Rule::G1);
     }
+    if usage == Usage::Unknown {
+        return result(Rule::G2);
+    }
+    if algorithm.quantum == QuantumClass::NotAssessed {
+        return result(Rule::G3);
+    }
+    let key_establishment = matches!(
+        purpose,
+        Some(Purpose::KeyAgreement | Purpose::KeyEncapsulation | Purpose::PublicKeyEncryption)
+    );
+    result(match (profile, algorithm.quantum) {
+        (Profile::Compatibility, QuantumClass::Vulnerable) => Rule::C1,
+        (Profile::Compatibility, QuantumClass::SecurityMargin) => Rule::C2,
+        (Profile::Compatibility, _) => Rule::C3,
+        (Profile::PqTransition, QuantumClass::Vulnerable) if key_establishment => Rule::T1,
+        (Profile::PqTransition, QuantumClass::Vulnerable) => Rule::T2,
+        (Profile::PqTransition, QuantumClass::SecurityMargin) => Rule::T3,
+        (Profile::PqTransition, _) => Rule::T4,
+        (Profile::PqPreferred, QuantumClass::Vulnerable) => Rule::Q1,
+        (Profile::PqPreferred, QuantumClass::SecurityMargin) => Rule::Q2,
+        // Anything but categories 1, 2, 3 or 5 is never a positive verdict.
+        (Profile::PqPreferred, _) => match algorithm.pqc_category {
+            PqcCategory::Category3 | PqcCategory::Category5 => Rule::Q3,
+            PqcCategory::Category1 | PqcCategory::Category2 => Rule::Q4,
+            PqcCategory::ParameterDependent | PqcCategory::NotApplicable => Rule::Q5,
+        },
+    })
 }
 
 /// What HORIZON-PQ actually implements for an algorithm (static).
@@ -344,8 +384,12 @@ pub enum Coverage {
 
 impl Coverage {
     pub fn of(algorithm: &Algorithm) -> Self {
-        let _ = algorithm;
-        Self::None
+        match algorithm.id {
+            "ML-KEM-512" | "ML-KEM-1024" => Self::Kem,
+            "ML-KEM-768" => Self::KemAndSecure,
+            "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87" => Self::Signature,
+            _ => Self::None,
+        }
     }
 
     /// The compact label of the directory report.
@@ -380,7 +424,7 @@ impl Coverage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registry::{self, PqcCategory, QuantumClass, Standardization};
+    use crate::registry::{self, Standardization};
 
     /// Usage columns of `MATRIX`, in `Usage::ALL` order.
     const USAGES: [&str; 5] = [
