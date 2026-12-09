@@ -1,5 +1,6 @@
 mod discovery;
 mod lab;
+mod migration;
 mod radar;
 mod registry;
 mod risk;
@@ -16,7 +17,7 @@ use std::process::ExitCode;
 
 use discovery::{LimitKind, Limits, Reason, Report};
 use registry::{Algorithm, QuantumClass};
-use risk::{Exposure, Scenario, Usage};
+use risk::{Exposure, Scenario};
 
 macro_rules! name {
     () => {
@@ -45,6 +46,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " risk <COMMAND>\n",
+            "       ",
+            name!(),
+            " migrate <COMMAND>\n",
             "       ",
             name!(),
             " radar <COMMAND>\n",
@@ -110,6 +114,22 @@ macro_rules! risk_usage {
     };
 }
 
+macro_rules! migrate_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " migrate assess <ALGORITHM> --usage <USAGE> [HNDL]\n",
+            "       ",
+            name!(),
+            " migrate analyze <DIRECTORY> [--usage <USAGE>] [HNDL]\n",
+            "       ",
+            name!(),
+            " migrate --help\n",
+        )
+    };
+}
+
 macro_rules! registry_usage {
     () => {
         concat!(
@@ -138,6 +158,7 @@ const HELP: &str = concat!(
     "  registry   Query the built-in cryptographic algorithm registry\n",
     "  scan       Find textual algorithm references in local source files\n",
     "  risk       Assess HNDL migration-planning indicators for a scenario\n",
+    "  migrate    Explain post-quantum migration guidance for algorithms\n",
     "  radar      Observe the TLS 1.3 key agreement negotiated with one endpoint\n",
     "  lab        Compare TLS 1.3 key agreement experiments on local loopback\n",
     "\n",
@@ -222,6 +243,50 @@ Limitations:
   flows are not assessed. HORIZON-PQ provides no cryptographic protection.
   Details: docs/RISK.md
 ";
+const MIGRATE_USAGE: &str = migrate_usage!();
+const MIGRATE_HELP: &str = concat!(
+    "Explain post-quantum migration guidance for registry algorithms, from an\n",
+    "operator-declared usage or a static text scan. Offline and read-only:\n",
+    "investigation guidance, not a migration plan, certification or security\n",
+    "guarantee.\n",
+    "\n",
+    migrate_usage!(),
+    "\n",
+    "USAGE: signature | key-establishment | encryption | hashing | unknown\n",
+    "  (required for assess; analyze defaults to unknown for every finding)\n",
+    "\n",
+    "HNDL (optional; all four or none, each once, whole years, as in `risk`):\n",
+    "  --confidentiality-years <0-100>  Remaining confidentiality lifetime (X)\n",
+    "  --migration-years <0-100>        Estimated migration duration (Y)\n",
+    "  --horizon-years <1-100>          Hypothetical quantum-threat horizon (Z)\n",
+    "  --exposure <possible|not-identified|unknown>\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Analysis complete, whatever the outcome\n",
+    "  1  Directory scan incomplete, directory unreadable, or output write failure\n",
+    "  2  Usage error, invalid, missing or duplicate option, incomplete HNDL\n",
+    "     scenario, unknown algorithm, invalid DIRECTORY\n",
+);
+const MIGRATE_WARNINGS: &str = "\
+Warnings:
+  Findings are textual matches only, not confirmed cryptographic use. One
+  shared usage (and HNDL scenario, if supplied) was applied to every finding;
+  each outcome holds only if the match reflects real use in that context.
+";
+const MIGRATE_LIMITATIONS: &str = "\
+Limitations:
+  Investigation guidance only: not a migration plan, automated migration,
+  certification, compliance judgment or security guarantee. Candidates are
+  not drop-in replacements and need engineering review. Standardization of
+  an algorithm does not validate any implementation. Declared usages and
+  textual findings are not verified system-level evidence. HORIZON-PQ
+  provides no cryptographic protection.
+  Details: docs/MIGRATION.md
+";
+const MIGRATE_ZERO_FINDINGS: &str = concat!(
+    "  No registry identifier was found. This is not evidence that the directory is\n",
+    "  migration-complete, quantum-safe or free of quantum-vulnerable cryptography.\n",
+);
 const RADAR_USAGE: &str = radar_usage!();
 const RADAR_HELP: &str = concat!(
     "Observe the TLS 1.3 key agreement group negotiated with one explicit endpoint,\n",
@@ -277,6 +342,9 @@ fn main() -> ExitCode {
         }
         if first == "risk" {
             return finish(risk(rest));
+        }
+        if first == "migrate" {
+            return finish(migrate(rest));
         }
         if first == "radar" {
             return finish(radar(rest));
@@ -443,6 +511,10 @@ impl Outcome {
 
     fn risk_usage_error(first_line: String) -> Self {
         Self::error(2, format!("{first_line}\n{RISK_USAGE}"))
+    }
+
+    fn migrate_usage_error(first_line: String) -> Self {
+        Self::error(2, format!("{first_line}\n{MIGRATE_USAGE}"))
     }
 
     fn radar_usage_error(first_line: String) -> Self {
@@ -760,11 +832,25 @@ fn risk(args: &[OsString]) -> Outcome {
     }
 }
 
-/// Parses the SCENARIO options; `Err` holds the first line of the usage error.
-fn parse_scenario(options: &[OsString]) -> Result<Scenario, String> {
+/// The scenario options as given, before any completeness check; shared by
+/// `risk` and `migrate`, which differ only in the values of `--usage`.
+struct ScenarioOptions<U> {
+    years: [Option<u32>; 3],
+    exposure: Option<Exposure>,
+    usage: Option<U>,
+}
+
+/// Parses the scenario options left to right; `Err` holds the first line of
+/// the usage error. `parse_usage` and `usage_expected` describe the values
+/// accepted by `--usage`.
+fn parse_scenario_options<U>(
+    options: &[OsString],
+    parse_usage: fn(&[u8]) -> Option<U>,
+    usage_expected: &str,
+) -> Result<ScenarioOptions<U>, String> {
     let mut years: [Option<u32>; 3] = [None; 3];
     let mut exposure: Option<Exposure> = None;
-    let mut usage: Option<Usage> = None;
+    let mut usage: Option<U> = None;
     let mut tokens = options.iter();
     while let Some(token) = tokens.next() {
         let Some(index) = SCENARIO_OPTIONS
@@ -822,26 +908,42 @@ fn parse_scenario(options: &[OsString]) -> Result<Scenario, String> {
                 exposure = Some(parsed);
             }
             _ => {
-                let parsed = Usage::ALL
-                    .into_iter()
-                    .find(|u| u.label().as_bytes() == value)
-                    .ok_or_else(|| invalid("confidentiality, signature or unknown"))?;
-                usage = Some(parsed);
+                usage = Some(parse_usage(value).ok_or_else(|| invalid(usage_expected))?);
             }
         }
     }
-    let missing = |index: usize| {
-        format!(
-            "error: missing required option '{}'",
-            SCENARIO_OPTIONS[index]
-        )
-    };
-    let [x, y, z] = years;
-    let x = x.ok_or_else(|| missing(0))?;
-    let y = y.ok_or_else(|| missing(1))?;
-    let z = z.ok_or_else(|| missing(2))?;
-    let exposure = exposure.ok_or_else(|| missing(3))?;
-    let usage = usage.ok_or_else(|| missing(4))?;
+    Ok(ScenarioOptions {
+        years,
+        exposure,
+        usage,
+    })
+}
+
+fn missing_option(index: usize) -> String {
+    format!(
+        "error: missing required option '{}'",
+        SCENARIO_OPTIONS[index]
+    )
+}
+
+/// Parses the `risk` SCENARIO options; `Err` holds the first line of the
+/// usage error.
+fn parse_scenario(options: &[OsString]) -> Result<Scenario, String> {
+    let parsed = parse_scenario_options(
+        options,
+        |value| {
+            risk::Usage::ALL
+                .into_iter()
+                .find(|u| u.label().as_bytes() == value)
+        },
+        "confidentiality, signature or unknown",
+    )?;
+    let [x, y, z] = parsed.years;
+    let x = x.ok_or_else(|| missing_option(0))?;
+    let y = y.ok_or_else(|| missing_option(1))?;
+    let z = z.ok_or_else(|| missing_option(2))?;
+    let exposure = parsed.exposure.ok_or_else(|| missing_option(3))?;
+    let usage = parsed.usage.ok_or_else(|| missing_option(4))?;
     // Every value was range-checked above, so construction cannot fail.
     Scenario::new(x, y, z, exposure, usage).ok_or_else(|| "error: invalid scenario".to_owned())
 }
@@ -993,6 +1095,357 @@ fn render_risk_report(report: &Report, scenario: &Scenario) -> String {
     out.push_str(RISK_WARNINGS);
     out.push('\n');
     out.push_str(RISK_LIMITATIONS);
+    out
+}
+
+fn migrate(args: &[OsString]) -> Outcome {
+    let Some((command, rest)) = args.split_first() else {
+        return Outcome::migrate_usage_error("error: missing migrate command".to_owned());
+    };
+    let analyze = match command.as_bytes() {
+        b"--help" => {
+            return match rest.first() {
+                Some(extra) => Outcome::migrate_usage_error(format!(
+                    "error: unexpected argument '{}'",
+                    escape(extra.as_bytes())
+                )),
+                None => Outcome::success(MIGRATE_HELP.to_owned()),
+            };
+        }
+        b"assess" => false,
+        b"analyze" => true,
+        _ => {
+            return Outcome::migrate_usage_error(format!(
+                "error: unrecognized migrate command '{}'",
+                escape(command.as_bytes())
+            ));
+        }
+    };
+    let Some((target, options)) = rest.split_first() else {
+        return Outcome::migrate_usage_error(
+            if analyze {
+                "error: missing directory argument"
+            } else {
+                "error: missing algorithm identifier"
+            }
+            .to_owned(),
+        );
+    };
+    if target.as_bytes().starts_with(b"-") {
+        return Outcome::migrate_usage_error(format!(
+            "error: unrecognized option '{}'",
+            escape(target.as_bytes())
+        ));
+    }
+    let context = match parse_migrate_context(options, analyze) {
+        Ok(context) => context,
+        Err(first_line) => return Outcome::migrate_usage_error(first_line),
+    };
+    if analyze {
+        match scan_root(target) {
+            Ok(report) => Outcome::scanned(&report, render_migrate_report(&report, &context)),
+            Err(outcome) => outcome,
+        }
+    } else {
+        // A non-UTF-8 identifier never matches.
+        match target.to_str().and_then(registry::find) {
+            Some(algorithm) => Outcome::success(render_migrate_assessment(algorithm, &context)),
+            None => Outcome::error(2, unknown_algorithm(target)),
+        }
+    }
+}
+
+/// The operator-declared context of a `migrate` command.
+struct MigrateContext {
+    usage: migration::Usage,
+    /// True when `--usage` was given (always true for `assess`).
+    declared: bool,
+    scenario: Option<Scenario>,
+}
+
+/// Parses the options after the target; `Err` holds the first line of the
+/// usage error.
+fn parse_migrate_context(options: &[OsString], analyze: bool) -> Result<MigrateContext, String> {
+    let parsed = parse_scenario_options(
+        options,
+        |value| {
+            migration::Usage::ALL
+                .into_iter()
+                .find(|u| u.label().as_bytes() == value)
+        },
+        "signature, key-establishment, encryption, hashing or unknown",
+    )?;
+    let declared = parsed.usage.is_some();
+    let usage = match parsed.usage {
+        Some(usage) => usage,
+        None if analyze => migration::Usage::Unknown,
+        None => return Err("error: missing required option '--usage'".to_owned()),
+    };
+    // All four HNDL options or none; the HNDL usage is derived, never given.
+    let [x, y, z] = parsed.years;
+    let hndl = (x, y, z, parsed.exposure);
+    let scenario = match hndl {
+        (None, None, None, None) => None,
+        (Some(x), Some(y), Some(z), Some(exposure)) => Some(
+            Scenario::new(x, y, z, exposure, usage.hndl_usage())
+                .ok_or_else(|| "error: invalid scenario".to_owned())?,
+        ),
+        (x, y, z, exposure) => {
+            let missing = [x.is_none(), y.is_none(), z.is_none(), exposure.is_none()]
+                .iter()
+                .position(|&absent| absent)
+                .unwrap_or(0);
+            return Err(format!(
+                "error: incomplete HNDL scenario: missing required option '{}'",
+                SCENARIO_OPTIONS[missing]
+            ));
+        }
+    };
+    Ok(MigrateContext {
+        usage,
+        declared,
+        scenario,
+    })
+}
+
+/// Appends `text` with `indent` before every line.
+fn write_indented(out: &mut String, indent: &str, text: &str) {
+    for line in text.lines() {
+        let _ = writeln!(out, "{indent}{line}");
+    }
+}
+
+/// The rationale, candidate paths and next steps blocks, headings prefixed
+/// by `indent` and their text by two more spaces.
+fn write_guidance(
+    out: &mut String,
+    indent: &str,
+    algorithm: &Algorithm,
+    assessment: &migration::Assessment,
+) {
+    let body = format!("{indent}  ");
+    let _ = writeln!(out, "{indent}Rationale:");
+    write_indented(out, &body, migration::rationale(assessment));
+    let _ = writeln!(out, "{indent}Candidate paths:");
+    write_indented(out, &body, &migration::candidate_paths(assessment));
+    let _ = writeln!(out, "{indent}Next steps:");
+    write_indented(out, &body, &migration::next_steps(algorithm, assessment));
+}
+
+/// The scenario lines shared by both HNDL sections, indented by two spaces.
+fn write_hndl_inputs(out: &mut String, scenario: &Scenario, usage: migration::Usage) {
+    let _ = writeln!(
+        out,
+        "  Confidentiality lifetime (X): {}",
+        scenario.confidentiality_years()
+    );
+    let _ = writeln!(
+        out,
+        "  Migration duration (Y): {}",
+        scenario.migration_years()
+    );
+    let _ = writeln!(
+        out,
+        "  Quantum-threat horizon (Z): {} (hypothetical, not a prediction)",
+        scenario.horizon_years()
+    );
+    let _ = writeln!(out, "  Exposure: {}", scenario.exposure().label());
+    let _ = writeln!(
+        out,
+        "  HNDL usage: {} (derived from declared usage {})",
+        scenario.usage().label(),
+        usage.label()
+    );
+}
+
+const HNDL_NOT_SUPPLIED: &str = "\
+HNDL context: not assessed (no scenario supplied; no lifetime,
+  migration duration or threat horizon was assumed)
+";
+
+fn render_migrate_assessment(algorithm: &Algorithm, context: &MigrateContext) -> String {
+    let assessment = migration::assess(algorithm, context.usage);
+    let mut out = String::from(
+        "HORIZON-PQ migration analysis\n\
+         Mode: offline read-only guidance for one operator-declared algorithm and usage\n\n",
+    );
+    let _ = writeln!(out, "Algorithm: {}", algorithm.id);
+    let _ = writeln!(out, "Quantum class: {}", algorithm.quantum.label());
+    let _ = writeln!(out, "Registry purposes: {}", purposes(algorithm));
+    let _ = writeln!(out, "Declared usage: {}", context.usage.label());
+    let _ = writeln!(
+        out,
+        "Assessed purpose: {}",
+        assessment.purpose.map_or("none", |purpose| purpose.label())
+    );
+    out.push_str("Evidence: operator-declared\n");
+    let _ = writeln!(out, "\nOutcome: {}", assessment.outcome.label());
+    let _ = writeln!(out, "Rule: {}", assessment.rule.label());
+    write_guidance(&mut out, "", algorithm, &assessment);
+
+    out.push('\n');
+    match &context.scenario {
+        None => out.push_str(HNDL_NOT_SUPPLIED),
+        Some(_) if assessment.rule == migration::Rule::M1 => {
+            out.push_str("HNDL context: not assessed (declared usage is incompatible)\n");
+        }
+        Some(scenario) => {
+            let hndl = risk::assess(algorithm, scenario);
+            out.push_str("HNDL context (operator-declared scenario, existing risk rules):\n");
+            write_hndl_inputs(&mut out, scenario, context.usage);
+            write_timeline(&mut out, "  ", hndl.timeline.then_some(scenario));
+            let _ = writeln!(out, "  HNDL outcome: {}", hndl.outcome.label());
+            let _ = writeln!(out, "  HNDL rule: {}", hndl.rule.label());
+            out.push_str(
+                "  HNDL urgency and migration relevance are assessed separately: the HNDL\n  outcome does not change the migration outcome.\n",
+            );
+        }
+    }
+    out.push('\n');
+    out.push_str(MIGRATE_LIMITATIONS);
+    out
+}
+
+const NOT_ASSESSED_LABEL: &str = "NOT_ASSESSED";
+
+fn render_migrate_report(report: &Report, context: &MigrateContext) -> String {
+    let mut out = String::from(
+        "HORIZON-PQ migration analysis (directory)\n\
+         Mode: offline read-only static text scan with operator-declared context\n",
+    );
+    let status = if report.is_complete() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let _ = writeln!(out, "Scan status: {status}");
+    write_summary(&mut out, report);
+    if context.declared {
+        let _ = writeln!(
+            out,
+            "Usage: {} (operator-declared, shared by all findings)",
+            context.usage.label()
+        );
+    } else {
+        out.push_str("Usage: unknown (default; not inferred from files)\n");
+    }
+
+    let assessments: Vec<(migration::Assessment, Option<risk::Assessment>)> = report
+        .findings
+        .iter()
+        .map(|finding| {
+            let assessment = migration::assess(finding.algorithm, context.usage);
+            let hndl = context.scenario.as_ref().and_then(|scenario| {
+                (assessment.rule != migration::Rule::M1)
+                    .then(|| risk::assess(finding.algorithm, scenario))
+            });
+            (assessment, hndl)
+        })
+        .collect();
+
+    out.push('\n');
+    match &context.scenario {
+        None => out.push_str(HNDL_NOT_SUPPLIED),
+        Some(scenario) => {
+            out.push_str(
+                "HNDL scenario (operator-declared assumptions, whole years, shared by all findings):\n",
+            );
+            write_hndl_inputs(&mut out, scenario, context.usage);
+            write_timeline(&mut out, "  ", Some(scenario));
+            out.push_str("\nFindings by HNDL outcome:\n");
+            for outcome in risk::Outcome::ALL {
+                let count = assessments
+                    .iter()
+                    .filter(|(_, hndl)| hndl.is_some_and(|h| h.outcome == outcome))
+                    .count();
+                let _ = writeln!(out, "  {:<43}{count}", outcome.label());
+            }
+            let skipped = assessments.iter().filter(|(_, h)| h.is_none()).count();
+            let _ = writeln!(
+                out,
+                "  {:<43}{skipped}",
+                format!("{NOT_ASSESSED_LABEL} (incompatible usage)")
+            );
+        }
+    }
+
+    out.push_str("\nFindings by outcome:\n");
+    for outcome in migration::Outcome::ALL {
+        let count = assessments
+            .iter()
+            .filter(|(assessment, _)| assessment.outcome == outcome)
+            .count();
+        let _ = writeln!(out, "  {:<27}{count}", outcome.label());
+    }
+
+    out.push_str("\nFindings:\n");
+    if report.findings.is_empty() {
+        out.push_str("  (none)\n");
+        out.push_str(MIGRATE_ZERO_FINDINGS);
+    } else {
+        let hndl_header = if context.scenario.is_some() {
+            format!("{:<43}", "HNDL")
+        } else {
+            String::new()
+        };
+        let [outcome, rule, algorithm, location] = ["OUTCOME", "RULE", "ALGORITHM", "LOCATION"];
+        let _ = writeln!(
+            out,
+            "  {outcome:<25}{rule:<6}{hndl_header}{algorithm:<13}{location}"
+        );
+        for (finding, (assessment, hndl)) in report.findings.iter().zip(&assessments) {
+            let hndl_cell = if context.scenario.is_some() {
+                format!(
+                    "{:<43}",
+                    hndl.map_or(NOT_ASSESSED_LABEL, |h| h.outcome.label())
+                )
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                out,
+                "  {:<25}{:<6}{hndl_cell}{:<13}{}:{}",
+                assessment.outcome.label(),
+                assessment.rule.label(),
+                finding.algorithm.id,
+                display_path(&finding.path),
+                finding.line,
+            );
+        }
+    }
+    write_errors(&mut out, report);
+
+    if !report.findings.is_empty() {
+        out.push_str("\nGuidance by algorithm:\n");
+        let mut first = true;
+        for algorithm in registry::all() {
+            if !report
+                .findings
+                .iter()
+                .any(|finding| finding.algorithm.id == algorithm.id)
+            {
+                continue;
+            }
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            let assessment = migration::assess(algorithm, context.usage);
+            let _ = writeln!(
+                out,
+                "  {}: {} ({})",
+                algorithm.id,
+                assessment.outcome.label(),
+                assessment.rule.label()
+            );
+            write_guidance(&mut out, "    ", algorithm, &assessment);
+        }
+    }
+
+    out.push('\n');
+    out.push_str(MIGRATE_WARNINGS);
+    out.push('\n');
+    out.push_str(MIGRATE_LIMITATIONS);
     out
 }
 
