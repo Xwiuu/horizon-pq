@@ -5,6 +5,8 @@ pre-alpha software with no production-qualified cryptographic protection; do
 not use it to secure data, systems or communications. See the
 [README](../README.md) for an overview and installation.
 
+`quantum` was added after the v0.1.0 release: build from `main` to use it.
+
 ## Command families
 
 - A built-in, read-only, informational registry of 16 classical and
@@ -86,6 +88,10 @@ not use it to secure data, systems or communications. See the
   establish the signer's identity, that the source tree is unchanged, or that a
   migration is complete; it is not a security certificate. An incomplete scan
   creates no bundle. See [PROOF.md](PROOF.md).
+- `horizon-pq quantum simulate|bell`: experimental classical state-vector
+  simulation of circuits with 1 to 20 qubits and at most 100 gates; it prints
+  computed probabilities. Not quantum hardware, not cryptography and not a
+  source of randomness. See [QUANTUM.md](QUANTUM.md).
 
 ## Network and filesystem behaviour
 
@@ -94,7 +100,7 @@ not use it to secure data, systems or communications. See the
   temporary snapshot that it removes).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk`,
-  `migrate`, `policy` and `ci` are offline. The only other files written are the ephemeral certificates and key of
+  `migrate`, `policy`, `ci` and `quantum` are offline. The only other files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
   `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
@@ -193,6 +199,9 @@ Paths, hosts and files in these examples are placeholders.
 ./target/release/horizon-pq radar --help
 ./target/release/horizon-pq lab compare --scenario baseline --runs 3
 ./target/release/horizon-pq lab --help
+./target/release/horizon-pq quantum simulate --qubits 3 --gate H:0 --gate CNOT:0:2
+./target/release/horizon-pq quantum bell
+./target/release/horizon-pq quantum --help
 ```
 
 | Invocation | Output | Exit code |
@@ -232,6 +241,10 @@ Paths, hosts and files in these examples are placeholders.
 | `horizon-pq proof create\|sign ...` | report on stdout, bundle in a new directory | 0 |
 | `horizon-pq proof verify ...` | verification report on stdout | 0 (all checks passed) |
 | `proof` provider, filesystem, incomplete scan, invalid bundle or failed verification | error on stderr | 1 |
+| `horizon-pq quantum simulate --qubits N [--gate SPEC]...` | simulation report on stdout | 0 |
+| `horizon-pq quantum bell` | two-qubit Bell-state report on stdout | 0 |
+| `horizon-pq quantum --help` | quantum help on stdout | 0 |
+| `quantum` allocation or numerical failure | error on stderr | 1 |
 | unknown algorithm identifier or `policy` profile | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory cannot be accessed or read | error on stderr | 1 |

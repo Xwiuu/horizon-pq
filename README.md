@@ -101,13 +101,18 @@ artifacts are offered.
 | [`sig`](docs/SIGNATURE.md) | ML-DSA-44/65/87 key generation, signing, verification | 3.5.0+ |
 | [`secure`](docs/SECURE_DATA.md) | File encryption to one ML-KEM-768 recipient certificate as one fixed CMS profile | 3.6.0+ |
 | [`proof`](docs/PROOF.md) | Offline evidence bundles bound by SHA-256 and signed with ML-DSA | 3.5.0+ |
+| [`quantum`](docs/QUANTUM.md) | Experimental classical simulation of small circuits (added after v0.1.0: build from `main`) | not needed |
 
 Full syntax, outputs and exit codes: [docs/USAGE.md](docs/USAGE.md).
+
+The v0.1.0 release has the first twelve families. `quantum` was added after it:
+a state-vector simulator for study, separate from the cryptographic commands. It
+is not quantum hardware, not cryptography and not a source of randomness.
 
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="One horizon-pq binary with offline analysis, cryptographic and TLS observation commands. The latter two groups call the openssl executable found on PATH." width="100%">
+  <img src="docs/assets/architecture.svg" alt="One horizon-pq binary with offline analysis, cryptographic and TLS observation commands. The latter two groups call the openssl executable found on PATH. A separate experimental quantum command simulates circuits in memory." width="100%">
 </p>
 
 The project has zero third-party Cargo dependencies and forbids unsafe code.
@@ -158,7 +163,7 @@ Zero Cargo dependencies does not mean zero runtime dependencies. Commands that
 need a provider run the `openssl` executable found on `PATH` (relative and
 empty entries are ignored), with its libraries, configuration and trust store.
 
-- `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `--help` and
+- `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `quantum`, `--help` and
   `--version` need none.
 - `kem`, `sig`, `proof`, `radar probe` and `lab compare` need OpenSSL 3.5.0 or
   later.
@@ -226,15 +231,16 @@ residual risks of each command.
 | Analysis | [Registry](docs/REGISTRY.md), [Discovery](docs/DISCOVERY.md), [Risk](docs/RISK.md), [Migration](docs/MIGRATION.md), [Policy](docs/POLICY.md), [DevSecOps](docs/DEVSECOPS.md) |
 | Cryptographic operations | [KEM](docs/KEM.md), [Signatures](docs/SIGNATURE.md), [Secure data](docs/SECURE_DATA.md), [Proof](docs/PROOF.md) |
 | TLS | [Radar](docs/RADAR.md), [Lab](docs/LAB.md) |
+| Research | [Quantum simulation](docs/QUANTUM.md) |
 | Assurance | [Architecture](docs/ARCHITECTURE.md), [Threat model](docs/THREAT_MODEL.md), [Security qualification](docs/SECURITY_QUALIFICATION.md), [Security policy](SECURITY.md) |
 
 ## Roadmap
 
 A standalone hybrid KEM is **deferred and not implemented**; the hybrid TLS
 group `X25519MLKEM768` appears only in `radar` observations and `lab`
-experiments, where OpenSSL performs it. Quantum simulation, entropy research
-and cryptographic resilience are planned topics, not commitments. Status by
-mission: [docs/ROADMAP.md](docs/ROADMAP.md).
+experiments, where OpenSSL performs it. A first quantum simulator is on `main`;
+entropy research and cryptographic resilience are planned topics, not
+commitments. Status by mission: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 

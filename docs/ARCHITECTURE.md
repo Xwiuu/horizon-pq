@@ -28,6 +28,8 @@ src/policy.rs       advisory policy rules G1-G3, C1-C3, T1-T4, Q1-Q5, outcomes,
 src/ci.rs           CI gate: argument parsing, pure verdict and gate report
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
+src/quantum.rs      classical state-vector simulator: parsing, gates, report
+                    (unit tests; no process, file or network use)
 tests/cli.rs        integration tests for help, version and registry
 tests/ci.rs         integration tests for ci (synthetic fixtures)
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
@@ -40,9 +42,10 @@ tests/policy.rs     integration tests for policy (synthetic fixtures)
 tests/proof.rs      integration tests for proof (real provider, fake provider)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
+tests/quantum.rs    integration tests for quantum (analytic and dense reference)
 ```
 
-The program is thirteen source files: `main.rs` declares all the other modules
+The program is fourteen source files: `main.rs` declares all the other modules
 and dispatches the commands; `lab.rs` and `kem.rs` reuse the provider functions
 of `radar.rs`; `signature.rs` and `secure.rs` reuse the helpers of `kem.rs`
 (see below for `proof.rs`); `discovery.rs` and `risk.rs` each
@@ -55,7 +58,8 @@ depend on `registry.rs` and not on each other; `migration.rs` depends on
 provider, workspace and input helpers of `kem.rs`, the key checks of
 `signature.rs` and the bounded copy helpers of `secure.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
-identifiers, which a unit test checks.
+identifiers, which a unit test checks. `quantum.rs` also uses only that
+escaping function, and no other module uses `quantum.rs`.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
@@ -64,8 +68,9 @@ the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
 (`assess`, `scan`, `--help`, and the scenario options), the `migrate` command
 (`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `policy`
 command, the `radar` command (`probe`, `--help`) and the `lab`, `kem`, `sig`,
-`secure`, `proof` and `ci` commands, whose arguments are parsed in `lab.rs`,
-`kem.rs`, `signature.rs`, `secure.rs`, `proof.rs` and `ci.rs`. It renders registry
+`secure`, `proof`, `ci` and `quantum` commands, whose arguments are parsed in
+`lab.rs`, `kem.rs`, `signature.rs`, `secure.rs`, `proof.rs`, `ci.rs` and
+`quantum.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
 `scan`, `risk`, `radar` and `lab` diagnostics alike), writes results to stdout and errors to
@@ -229,7 +234,7 @@ There are no libraries, configuration files or persistent state. The only
 files written are the artifacts of `kem`, `sig`, `secure` and `proof` (new private directories
 the user names; `sig verify` writes none; `proof verify` writes only a private
 temporary snapshot that it removes) and the temporary laboratory
-certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy` and `ci` are offline
+certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy`, `ci` and `quantum` are offline
 and start no subprocess; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
 directories below the directory they are given. The operations of `kem`, `sig`,
 `secure` and `proof`, `radar probe` and `lab compare` run the provider as a
@@ -253,7 +258,9 @@ separate concerns, for example:
   operations exist in `src/kem.rs` since HPQ-S07 and experimental ML-DSA
   signatures in `src/signature.rs` since HPQ-S08, and CMS file encryption
   in `src/secure.rs` since HPQ-S10; nothing else.)
-- **Research**: experimental simulation and entropy studies.
+- **Research**: experimental simulation and entropy studies. (A first
+  classical state-vector simulator exists in `src/quantum.rs` since HPQ-S16,
+  see [QUANTUM.md](QUANTUM.md); nothing else.)
 
 Apart from the textual discovery, HNDL indicator and cryptographic operations
 above, these boundaries are conceptual. No code, module or crate exists for

@@ -44,6 +44,9 @@ snapshot that it removes).
 Since HPQ-S13, `ci gate` (see [DEVSECOPS.md](DEVSECOPS.md)) reads a
 directory like `scan` and sets an exit status for the invoking pipeline; it is
 offline, starts no subprocess and writes no file.
+Since HPQ-S16, on `main` after the v0.1.0 release, `quantum` (see
+[QUANTUM.md](QUANTUM.md)) simulates small circuits in memory from its
+arguments alone.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -354,6 +357,19 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - Reports contain relative paths and line numbers of the scanned tree (never
   snippets); a bundle shared outside the organization discloses that
   structure. Key files are never read by Rust beyond metadata, never printed.
+
+### Residual risks of `quantum`
+
+- Its only input is the argument list. It reads no file or environment
+  variable, starts no process, opens no socket, writes no file and draws no
+  randomness.
+- Work is bounded by 20 qubits (a 16 MiB state vector), 100 gates and 32 listed
+  states. Repeated or concurrent invocations are not limited.
+- **Mistaken for security**: printed probabilities are deterministic classical
+  computation, not entropy. They must not be used as keys, seeds or evidence
+  that anything is secure or insecure.
+- Results are floating-point approximations, tested on small reference cases
+  only; they are not a proof of correctness for every circuit.
 
 ## Security non-goals
 
