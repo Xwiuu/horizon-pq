@@ -28,8 +28,9 @@ post-quantum authentication. It does not probe lists, ranges or wildcards.
 - An `openssl` executable, **OpenSSL 3.5.0 or later**, on `PATH`. It is
   needed only by `radar probe`; every other command works without it.
 - Verified only with OpenSSL 4.0.3 (29 Sep 2026), package
-  `openssl-4.0.3-1.fc45.x86_64`, on Fedora 45 x86_64. Other accepted
-  versions are untested.
+  `openssl-4.0.3-1.fc45.x86_64`, on Fedora 45 x86_64. The `x25519` and
+  `X25519MLKEM768` classifications were re-observed on loopback with OpenSSL
+  4.0.4 (`openssl-4.0.4-1.fc45`). Other accepted versions are untested.
 - Before probing, `openssl version` must exit 0 and print exactly one line
   starting with `OpenSSL MAJOR.MINOR.PATCH`, followed by nothing or a
   space. LibreSSL and other implementations are rejected.
@@ -330,5 +331,6 @@ Ctrl-C and delete the directory, which holds the throwaway private keys.
 - Standalone ML-KEM is not recognized.
 - Depends on the local OpenSSL executable, its configuration and its output
   wording.
-- Verified only on Linux x86-64 (Fedora 45) with OpenSSL 4.0.3. Other Unix
+- Verified only on Linux x86-64 (Fedora 45) with OpenSSL 4.0.3, and partly
+  re-observed with 4.0.4 (see the runtime provider requirement). Other Unix
   systems may work but are untested.
