@@ -62,6 +62,8 @@ trip. The keys are unencrypted throwaway files.
 cmp "$demo/kem-sent/shared-secret.bin" "$demo/kem-received/shared-secret.bin"
 ```
 
+Remove them when done: `rm -rf "$demo"`.
+
 The [command reference](docs/USAGE.md#complete-walkthrough) continues with
 signatures, evidence bundles and file encryption.
 
@@ -206,6 +208,10 @@ cargo test --locked
   verdict. Probe only endpoints you are authorized to connect to.
 - Verifying an evidence bundle does not prove that a migration is complete,
   that the source tree is unchanged or who the signer is.
+- `risk`, `migrate` and `policy` give advisory indicators and guidance, not
+  predictions, migration plans, compliance judgments or security guarantees
+  (the policy profiles are not NIST or CNSA profiles); `lab` results describe
+  this host only, not network performance or production compatibility.
 - Release builds are not claimed to be reproducible, and artifacts are not
   signed.
 
