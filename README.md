@@ -195,7 +195,7 @@ cargo test --locked
 | `horizon-pq policy check <PROFILE> <ALGORITHM> --usage <USAGE>` | advisory evaluation on stdout | 0, whatever the outcome |
 | `horizon-pq policy scan <PROFILE> <DIRECTORY> [--usage <USAGE>]` | directory evaluation on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq policy --help` | policy help on stdout | 0 |
-| `horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...` | gate report on stdout | 0, 3 (blocked) or 1 (incomplete) |
+| `horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...` | gate report on stdout; diagnostics on stderr | 0 (nothing blocked, or `report` mode), 1 (incomplete or unreadable directory, or output write failure), 2 (usage error, unknown profile, invalid value or invalid `<DIRECTORY>`), 3 (`enforce` mode: blocked) |
 | `horizon-pq ci --help` | ci help on stdout | 0 |
 | `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
 | `horizon-pq radar --help` | radar help on stdout | 0 |
