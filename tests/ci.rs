@@ -861,3 +861,57 @@ fn no_provider_or_other_subprocess_is_needed_or_invoked() {
     }
     assert!(!marker.exists(), "a subprocess was spawned");
 }
+
+/// The POSIX shell example of docs/DEVSECOPS.md, exactly as documented.
+fn documented_gate_script() -> &'static str {
+    include_str!("../docs/DEVSECOPS.md")
+        .split("```sh\n")
+        .find(|block| block.starts_with("#!/bin/sh\n"))
+        .and_then(|block| block.split("```").next())
+        .expect("documented sh script")
+}
+
+/// Runs the documented script with the built binary on `PATH`, so that a
+/// lookup there would succeed, and `HORIZON_PQ` as given.
+fn documented_gate(horizon_pq: Option<&str>, directory: &str) -> Output {
+    let binaries = Path::new(BIN).parent().expect("binary directory");
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", documented_gate_script(), "hpq-gate.sh", directory])
+        .env_clear()
+        .env("PATH", binaries)
+        .stdin(Stdio::null());
+    if let Some(value) = horizon_pq {
+        command.env("HORIZON_PQ", value);
+    }
+    command.output().expect("run documented script")
+}
+
+#[test]
+fn documented_shell_gate_requires_an_absolute_binary_path() {
+    let fixture = Fixture::new("script-path");
+    for value in [None, Some(""), Some("horizon-pq"), Some("./horizon-pq")] {
+        let output = documented_gate(value, fixture.arg());
+        assert_eq!(code(&output), 2, "{value:?}: {}", err(&output));
+        assert_eq!(out(&output), "", "{value:?}");
+        assert!(err(&output).contains("HORIZON_PQ"), "{value:?}");
+    }
+}
+
+#[test]
+fn documented_shell_gate_preserves_the_exit_status() {
+    let clean = Fixture::new("script-clean");
+    let blocked = Fixture::with("script-blocked", "a.py", b"RSA\n");
+    let incomplete = Fixture::new("script-incomplete");
+    incomplete.file(&format!("{}a.py", "d/".repeat(65)), b"RSA\n");
+    let missing = format!("{}/missing", clean.arg());
+    for (directory, expected) in [
+        (clean.arg(), 0),
+        (incomplete.arg(), 1),
+        (missing.as_str(), 2),
+        (blocked.arg(), 3),
+    ] {
+        let output = documented_gate(Some(BIN), directory);
+        assert_eq!(code(&output), expected, "{directory}: {}", err(&output));
+    }
+}

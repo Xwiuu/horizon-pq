@@ -1758,6 +1758,59 @@ Measurement notes:
         );
     }
 
+    /// Kills the process a fake server left behind, also when the test fails.
+    struct Descendant(PathBuf);
+
+    impl Drop for Descendant {
+        fn drop(&mut self) {
+            if let Ok(pid) = fs::read_to_string(&self.0) {
+                let _ = process::Command::new("/bin/sh")
+                    .args(["-c", "kill \"$1\"", "sh", pid.trim()])
+                    .status();
+            }
+        }
+    }
+
+    #[test]
+    fn a_server_descendant_holding_the_output_does_not_outlast_the_readiness_bound() {
+        let directory = LabDirectory(scratch("descendant"));
+        let provider = directory.0.join("openssl");
+        let descendant = Descendant(directory.0.join("openssl.pid"));
+        // Written by another process, so that no thread of this one can hand a
+        // writable descriptor to a child while the script is being executed.
+        let script = "#!/bin/sh\n/bin/sleep 30 &\necho $! > \"$0.pid\"\nwait\n";
+        let written = process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf %s \"$1\" > \"$2\" && /bin/chmod 700 \"$2\"",
+                "sh",
+            ])
+            .arg(script)
+            .arg(&provider)
+            .status()
+            .expect("write fake provider");
+        assert!(written.success());
+
+        let start = Instant::now();
+        let finished = super::attempt(
+            &provider,
+            &directory,
+            "x25519",
+            Scenario::Baseline,
+            start + OVERALL_DEADLINE,
+        );
+        let elapsed = start.elapsed();
+        assert!(descendant.0.exists(), "the descendant was never started");
+        assert_eq!(
+            finished.err().as_deref(),
+            Some("laboratory server did not start")
+        );
+        assert!(
+            elapsed < READY_DEADLINE + Duration::from_secs(5),
+            "{elapsed:?}"
+        );
+    }
+
     /// What `s_client` 4.0.3 prints for a refused connection.
     const REFUSED: &[u8] = b"error:8000006F:system library:BIO_connect:Connection refused
 connect:errno=111
