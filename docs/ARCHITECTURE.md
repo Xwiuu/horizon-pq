@@ -25,9 +25,11 @@ src/proof.rs        evidence bundles: manifest v1 writer and strict parser, bund
 src/migration.rs    migration rules M1-M6 and fixed texts (pure, unit tests)
 src/policy.rs       advisory policy rules G1-G3, C1-C3, T1-T4, Q1-Q5, outcomes,
                     static coverage and fixed texts (pure, unit tests)
+src/ci.rs           CI gate: argument parsing, pure verdict and gate report
 src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 tests/cli.rs        integration tests for help, version and registry
+tests/ci.rs         integration tests for ci (synthetic fixtures)
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
 tests/migration.rs  integration tests for migrate (synthetic fixtures)
@@ -43,7 +45,9 @@ provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
 depend on `registry.rs` and not on each other; `migration.rs` depends on
 `registry.rs` and on the usage type of `risk.rs`; `policy.rs` depends on
 `registry.rs` and on the `Usage` type and its compatibility function in
-`migration.rs`. `proof.rs` uses the renderers and `scan_root` of `main.rs`, the
+`migration.rs`. `ci.rs` uses `discovery.rs`, `policy.rs`, the `Usage` type of
+`migration.rs` and `scan_root` and the shared report helpers of `main.rs`.
+`proof.rs` uses the renderers and `scan_root` of `main.rs`, the
 provider, workspace and input helpers of `kem.rs`, the key checks of
 `signature.rs` and the bounded copy helpers of `secure.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
@@ -179,6 +183,13 @@ arguments -> lab::parse -> lab::compare -> resolve openssl, version
           -> render -> remove directory -> main.rs -> stdout / stderr / exit code
 ```
 
+Data flow of `ci gate`:
+
+```text
+arguments -> ci::parse -> scan_root once -> policy::evaluate per finding
+          -> pure verdict -> render -> main.rs -> stdout / stderr / exit code
+```
+
 Data flow of `secure`:
 
 ```text
@@ -212,8 +223,8 @@ There are no libraries, configuration files or persistent state. The only
 files written are the artifacts of `kem`, `sig`, `secure` and `proof` (new private directories
 the user names; `sig verify` writes none; `proof verify` writes only a private
 temporary snapshot that it removes) and the temporary laboratory
-certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate` and `policy` are offline
-and start no subprocess; `scan`, `risk scan`, `migrate analyze` and `policy scan` only read files and
+certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy` and `ci` are offline
+and start no subprocess; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
 directories below the directory they are given. Only `radar probe` and `lab
 compare` use threads and subprocesses; `radar probe` reaches the network
 through the provider, and `lab compare` opens loopback sockets of its own.
