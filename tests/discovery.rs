@@ -57,6 +57,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq proof verify <BUNDLE> --public-key <FILE>
        horizon-pq ci --help
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
+       horizon-pq quantum <COMMAND>
 ";
 
 const LIMITATIONS: &str = "
