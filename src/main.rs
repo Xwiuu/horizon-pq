@@ -5,6 +5,7 @@ mod lab;
 mod migration;
 mod policy;
 mod proof;
+mod quantum;
 mod radar;
 mod registry;
 mod risk;
@@ -115,6 +116,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...\n",
+            "       ",
+            name!(),
+            " quantum <COMMAND>\n",
         )
     };
 }
@@ -176,6 +180,22 @@ macro_rules! lab_usage {
             "       ",
             name!(),
             " lab --help\n",
+        )
+    };
+}
+
+macro_rules! quantum_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " quantum --help\n",
+            "       ",
+            name!(),
+            " quantum simulate --qubits N [--gate SPEC]...\n",
+            "       ",
+            name!(),
+            " quantum bell\n",
         )
     };
 }
@@ -335,6 +355,7 @@ const HELP: &str = concat!(
     "  secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL\n",
     "  proof      Create, sign and verify offline migration evidence bundles through OpenSSL\n",
     "  ci         Gate a pipeline on policy outcomes through exit statuses\n",
+    "  quantum    Simulate small quantum circuits classically (experimental)\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -401,6 +422,31 @@ const PROOF_HELP: &str = concat!(
     "  1  Provider missing or unsupported, provider failure, timeout, output limit,\n",
     "     incomplete scan, filesystem failure, invalid bundle or failed verification\n",
     "  2  Usage error, unknown profile, invalid DIRECTORY\n",
+);
+const QUANTUM_USAGE: &str = quantum_usage!();
+const QUANTUM_HELP: &str = concat!(
+    "Simulate a small quantum circuit on a classical computer by updating its state\n",
+    "vector. Experimental research tool: not quantum hardware, not a source of\n",
+    "randomness and unrelated to the cryptographic commands. Offline; reads and\n",
+    "writes no files.\n",
+    "\n",
+    quantum_usage!(),
+    "\n",
+    "Arguments:\n",
+    "  --qubits N   Number of qubits, 1 to 20 (required, once); all start in |0>\n",
+    "  --gate SPEC  One gate, applied in argument order; at most 100\n",
+    "\n",
+    "SPEC: <name>:<q> with name one of I, X, Y, Z, H, S, T\n",
+    "      CNOT:<control>:<target> (control and target differ)\n",
+    "Qubit indices start at 0; qubit 0 is the rightmost bit of a basis label.\n",
+    "bell is the circuit --qubits 2 --gate H:0 --gate CNOT:0:1.\n",
+    "The report lists at most 32 basis states and probabilities, not measurements.\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Simulation completed\n",
+    "  1  Allocation, numerical or output write failure\n",
+    "  2  Usage error\n",
+    "Details: docs/QUANTUM.md\n",
 );
 const REGISTRY_USAGE: &str = registry_usage!();
 const REGISTRY_HELP: &str = concat!(
@@ -748,6 +794,9 @@ fn main() -> ExitCode {
         }
         if first == "ci" {
             return finish(ci(rest));
+        }
+        if first == "quantum" {
+            return finish(quantum(rest));
         }
     }
     match run(&args) {
@@ -2210,6 +2259,19 @@ fn ci(args: &[OsString]) -> Outcome {
         Ok(ci::Command::Gate(gate)) => ci::run(&gate),
         Err(ci::Error::Usage(first_line)) => Outcome::error(2, format!("{first_line}\n{CI_USAGE}")),
         Err(ci::Error::Profile(message)) => Outcome::error(2, message),
+    }
+}
+
+fn quantum(args: &[OsString]) -> Outcome {
+    match quantum::parse(args) {
+        Ok(quantum::Command::Help) => Outcome::success(QUANTUM_HELP.to_owned()),
+        Ok(quantum::Command::Run(qubits, gates)) => match quantum::simulate(qubits, &gates)
+            .and_then(|state| quantum::render(qubits, gates.len(), &state))
+        {
+            Ok(report) => Outcome::success(report),
+            Err(message) => Outcome::error(1, format!("error: {message}\n")),
+        },
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{QUANTUM_USAGE}")),
     }
 }
 

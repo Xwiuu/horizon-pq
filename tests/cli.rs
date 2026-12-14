@@ -32,6 +32,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq proof verify <BUNDLE> --public-key <FILE>
        horizon-pq ci --help
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
+       horizon-pq quantum <COMMAND>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -46,6 +47,7 @@ Commands:
   secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL
   proof      Create, sign and verify offline migration evidence bundles through OpenSSL
   ci         Gate a pipeline on policy outcomes through exit statuses
+  quantum    Simulate small quantum circuits classically (experimental)
 
 Options:
   --help     Print help and exit
@@ -78,6 +80,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq proof verify <BUNDLE> --public-key <FILE>
        horizon-pq ci --help
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
+       horizon-pq quantum <COMMAND>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {
