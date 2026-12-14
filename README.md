@@ -27,7 +27,7 @@ negotiation inspector and a TLS experiment laboratory:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
-  `registry`, `scan`, `risk`, `migrate`, `policy`, `radar`, `lab`, `kem`, `sig`, `secure` and `proof` commands.
+  `registry`, `scan`, `risk`, `migrate`, `policy`, `radar`, `lab`, `kem`, `sig`, `secure`, `proof` and `ci` commands.
 - A built-in, read-only, informational registry of 16 classical and
   post-quantum algorithms with their standardization and quantum-exposure
   metadata, verified against authoritative sources on 2026-12-08. See
@@ -54,6 +54,12 @@ negotiation inspector and a TLS experiment laboratory:
   provider status are reported separately. Not enforcement, certification,
   a compliance judgment or a security guarantee; the profiles are not NIST,
   CNSA, government or regulatory profiles. See [docs/POLICY.md](docs/POLICY.md).
+- `horizon-pq ci gate`: an offline, read-only CI gate that turns those
+  advisory outcomes for one directory scan into an exit status (`report` or
+  `enforce` with explicit `--fail-on` outcomes; 3 means blocked). It enforces
+  only that status for the invoking pipeline; `policy` stays advisory.
+  Findings are textual matches, not confirmed vulnerabilities, and a passing
+  gate is not a security approval. See [docs/DEVSECOPS.md](docs/DEVSECOPS.md).
 - `horizon-pq radar probe`: an **active** probe that performs one verified
   TLS 1.3 handshake with one endpoint through the local OpenSSL executable
   and reports whether the negotiated key agreement group is classical,
@@ -110,9 +116,9 @@ negotiation inspector and a TLS experiment laboratory:
   temporary snapshot that it removes).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk`,
-  `migrate` and `policy` are offline. The only other files written are the ephemeral certificates and key of
+  `migrate`, `policy` and `ci` are offline. The only other files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
-  `scan`, `risk scan`, `migrate analyze` and `policy scan` read local files and directories (read-only) below
+  `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
   `--ca-file` and its own configuration and trust store.
 
@@ -160,6 +166,9 @@ cargo test --locked
 ./target/release/horizon-pq policy check pq-transition RSA --usage key-establishment
 ./target/release/horizon-pq policy scan pq-preferred path/to/source
 ./target/release/horizon-pq policy --help
+./target/release/horizon-pq ci gate path/to/source --policy pq-transition \
+    --usage key-establishment --mode enforce --fail-on DENIED
+./target/release/horizon-pq ci --help
 ./target/release/horizon-pq radar probe localhost --port 48443 --ca-file ca.pem
 ./target/release/horizon-pq radar --help
 ./target/release/horizon-pq lab compare --scenario baseline --runs 3
@@ -186,6 +195,8 @@ cargo test --locked
 | `horizon-pq policy check <PROFILE> <ALGORITHM> --usage <USAGE>` | advisory evaluation on stdout | 0, whatever the outcome |
 | `horizon-pq policy scan <PROFILE> <DIRECTORY> [--usage <USAGE>]` | directory evaluation on stdout | 0 (complete) or 1 (incomplete) |
 | `horizon-pq policy --help` | policy help on stdout | 0 |
+| `horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...` | gate report on stdout | 0, 3 (blocked) or 1 (incomplete) |
+| `horizon-pq ci --help` | ci help on stdout | 0 |
 | `horizon-pq radar probe <HOST> --port <PORT> [--ca-file <FILE>]` | observation report on stdout | 0, whatever the classification |
 | `horizon-pq radar --help` | radar help on stdout | 0 |
 | `radar probe` provider, connection, verification, limit or evidence failure | error on stderr | 1 |
@@ -272,6 +283,8 @@ provider requirement and connects to nothing outside your host. See
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): current design and principles.
+- [docs/DEVSECOPS.md](docs/DEVSECOPS.md): CI policy gate, exit statuses,
+  limitations and pipeline examples.
 - [docs/DISCOVERY.md](docs/DISCOVERY.md): discovery engine, limits and
   limitations.
 - [docs/KEM.md](docs/KEM.md): ML-KEM operations, artifacts, implicit
