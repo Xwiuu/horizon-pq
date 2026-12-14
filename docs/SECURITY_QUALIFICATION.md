@@ -125,7 +125,7 @@ enforcement success was reproduced.
 | F1 | Low | A process left behind by the provider could keep `lab compare` running past its deadlines | Fixed, with a regression test; such processes are still not killed |
 | F2 | Informational | `proof verify` can report a present file as missing when a bundle has many extra entries; it still fails | Deferred |
 | F3 | Low | The tested provider version has a pending distribution update | Closed by the update to 4.0.4 |
-| F4 | Low (privacy) | Six early commits carry a personal author and committer e-mail address | Owner decision before publication; history not rewritten |
+| F4 | Low (privacy) | Six early commits carry a personal e-mail address: five as author and committer, one (a web merge) as author only | Owner decision before publication; history not rewritten |
 | F5 | Informational | `radar` fails closed when a peer sends application data before the client exits (output limit) | Documented |
 
 Acceptance found two outdated documentation statements, which were fixed, and
@@ -163,8 +163,11 @@ scope was fixed. The audit did not re-check it.
 
 The host has since been updated to 4.0.4, which fixes the vulnerabilities
 listed above. On 2026-12-14, after the update, the distribution repositories had
-no pending OpenSSL or Rust security advisory, and the latest upstream advisory
-found was dated 2026-12-01 and fixed in 4.0.4.
+no pending OpenSSL security advisory, and the latest upstream OpenSSL advisory
+found was dated 2026-12-01 and fixed in 4.0.4. The Rust toolchain comes from
+rustup, so distribution advisories say nothing about it; on 2026-12-14 the
+official Rust blog showed no security advisory for the standard library or Cargo
+of 1.97.1.
 
 A version number is not proof of safety or of exposure. Check the current
 advisories for the provider you actually run.
@@ -181,7 +184,9 @@ advisories for the provider you actually run.
 - Discovery is textual. Skipped entries are not evaluated, so a gate can pass
   on a tree that uses cryptography it did not match.
 - A proof bundle does not authenticate which gate ran or what it returned.
-- No private vulnerability reporting channel exists yet
+- Private vulnerability reporting is available when the repository's
+  **Security** tab shows **Report a vulnerability**; if that button does not
+  exist, no private channel is operational yet
   ([SECURITY.md](../SECURITY.md)).
 
 The per-command residual risks in [THREAT_MODEL.md](THREAT_MODEL.md) remain.
@@ -200,7 +205,8 @@ mandatory gates, and is merged.
 
 - **PRODUCT_SECURITY_QUALIFICATION: PASS**, for the experimental scope above.
 - **EXPERIMENTAL_RELEASE_READINESS: READY_FOR_S15**. The provider update, one
-  of its prerequisites, is done. Remaining before any publication:
+  of its prerequisites, is done. Remaining before any publication, as of
+  2026-12-14:
   1. a private vulnerability reporting channel, to be enabled and verified at
      publication;
   2. an owner decision on the author e-mail metadata in early history, and its
