@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::escape;
@@ -746,12 +746,12 @@ fn create_certificates(provider: &Path, directory: &LabDirectory, overall: Insta
     fs::remove_file(file("server.csr")).ok()
 }
 
-/// A listening `s_server` for one connection, killed and reaped on drop.
+/// A listening `s_server` for one connection, killed and reaped on drop. Its
+/// descendants are not killed.
 struct Server {
     child: Child,
     /// Held open because `s_server` exits at the end of its input.
     stdin: Option<ChildStdin>,
-    reader: Option<JoinHandle<()>>,
 }
 
 impl Server {
@@ -778,7 +778,9 @@ impl Server {
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let (sender, receiver) = mpsc::channel();
-        let reader = thread::spawn(move || {
+        // Never joined: a descendant of the provider can hold the pipe open
+        // long after the server is gone.
+        thread::spawn(move || {
             let Some(mut stdout) = stdout else {
                 return;
             };
@@ -787,11 +789,7 @@ impl Server {
             // Keeps the server from blocking; a read error ends it too.
             let _ = io::copy(&mut stdout, &mut io::sink());
         });
-        let server = Self {
-            child,
-            stdin,
-            reader: Some(reader),
-        };
+        let server = Self { child, stdin };
         let wait = deadline.saturating_duration_since(Instant::now());
         let port = receiver.recv_timeout(wait).ok()??;
         Some((server, port))
@@ -804,10 +802,6 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
         drop(self.stdin.take());
-        if let Some(reader) = self.reader.take() {
-            // The reader has no panicking operation.
-            let _ = reader.join();
-        }
     }
 }
 
@@ -836,8 +830,9 @@ fn relay_while<T, E>(
     })
 }
 
-/// One server, relay and client; `Err` is why the laboratory failed. No
-/// process or thread outlives the call.
+/// One server, relay and client; `Err` is why the laboratory failed. The
+/// server and client processes are reaped and the relay threads joined before
+/// it returns; output readers held open by a provider descendant are not.
 fn attempt(
     provider: &Path,
     directory: &LabDirectory,
