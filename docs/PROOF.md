@@ -9,7 +9,7 @@ security certificate, compliance evidence or proof that a migration happened.
 
 HORIZON-PQ implements no hash or signature mathematics. SHA-256 (FIPS 180-4)
 and ML-DSA (FIPS 204) are computed by the local OpenSSL executable (3.5.0 or
-later; verified with 4.0.3). Rust only hex-encodes digest bytes and parses
+later; verified with 4.0.3, behaviour requalified on 4.0.4). Rust only hex-encodes digest bytes and parses
 text. Nothing is claimed about FIPS 140 module validation.
 
 ## Evidence model

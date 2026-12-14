@@ -49,7 +49,8 @@ The provider commands were verified against OpenSSL 4.0.3 (Fedora 45) on
 ## Provider requirements
 
 The first `openssl` on `PATH` (the same resolution as `kem` and `sig`), which
-must be **OpenSSL 3.6.0 or later (verified with 4.0.3)**. The CMS options this
+must be **OpenSSL 3.6.0 or later** (verified with 4.0.3, behaviour
+requalified on 4.0.4). The CMS options this
 command uses (`-recip_kdf`, KEMRecipientInfo) were added in OpenSSL 3.6, so
 `secure` checks the version after the shared 3.5.0 gate and, on an older
 provider, fails with `unsupported OpenSSL provider: OpenSSL 3.6.0 or later is
