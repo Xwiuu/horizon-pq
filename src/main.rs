@@ -5,6 +5,7 @@ mod lab;
 mod migration;
 mod policy;
 mod proof;
+mod quantum;
 mod radar;
 mod registry;
 mod risk;
