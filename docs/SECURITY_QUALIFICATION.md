@@ -44,8 +44,9 @@ Against the baseline, with the real provider unless stated:
   truncated, trailing and symlinked input rejected; every single-byte
   mutation of one envelope (two masks) rejected with no output left;
   unsuitable certificates refused.
-- `proof`: manifest, signature and report mutations never verified; missing,
-  extra and symlinked artifacts and a wrong key rejected.
+- `proof`: every manifest byte was mutated, signature and report bytes were
+  only sampled, and no mutation verified; missing, extra and symlinked
+  artifacts and a wrong key rejected.
 - `kem` and `sig`, all parameter sets: a wrong key or modified KEM ciphertext
   gives a different secret under implicit rejection, so `decaps` exit 0 is
   not proof of agreement; a modified message, wrong key or damaged signature
@@ -100,6 +101,13 @@ enforcement success was reproduced.
 | F3 | Low | The tested provider version has a pending distribution update | Residual risk, see below |
 | F4 | Low (privacy) | Six early commits carry a personal author and committer e-mail address | Owner decision before publication; history not rewritten |
 | F5 | Informational | `radar` fails closed when a peer sends application data before the client exits (output limit) | Documented |
+
+Acceptance found two outdated documentation statements, which were fixed, and
+two informational items that were left unchanged:
+
+- an absolute `HORIZON_PQ`, such as one under `/proc/self/cwd`, can still
+  resolve inside the checkout; whoever sets the variable chooses the binary;
+- a `lab` unit test uses a temporary directory whose mode depends on the umask.
 
 Also corrected:
 

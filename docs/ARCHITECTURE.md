@@ -168,8 +168,9 @@ scan:    arguments -> main.rs (parse, lstat check) -> discovery::scan
          -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
-`policy.rs` has no I/O, no argument parsing and no rendering; it is advisory
-and consulted by no other command.
+`policy.rs` has no I/O, no argument parsing and no rendering; its outcomes are
+advisory. Besides `policy` itself, `ci gate` consults it, and so does
+`proof create`, through the policy report renderer of `main.rs`.
 
 Data flow of `radar probe`:
 
