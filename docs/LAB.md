@@ -201,10 +201,11 @@ and may be deleted by hand. The server exits when its input pipe closes.
 ## Verified environment and observation
 
 Verified on 2026-12-08 with OpenSSL 4.0.3 (`openssl-4.0.3-1.fc45`) on
-Fedora 45, x86_64. Other versions and platforms are not tested; the evidence
-the client prints is not a stable OpenSSL interface.
+Fedora 45, x86_64, and re-observed on 2026-12-14 with OpenSSL 4.0.4
+(`openssl-4.0.4-1.fc45`) on the same platform. Other versions and platforms are
+not tested; the evidence the client prints is not a stable OpenSSL interface.
 
-Observed **with that provider version only**: under `byte-budget`, `x25519`
+Observed **with those two provider versions only**: under `byte-budget`, `x25519`
 attempts verified (316 bytes client to server), while `X25519MLKEM768`
 attempts were terminated by the injected limit before any byte was forwarded,
 because the first client data alone (1396 bytes) exceeded 1024. This shows

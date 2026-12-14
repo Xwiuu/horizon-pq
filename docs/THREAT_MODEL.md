@@ -166,7 +166,9 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - The registry is a snapshot verified on 2026-12-08. It can become outdated
   when standards are revised, withdrawn or corrected, or when new
   cryptanalysis is published, until it is reviewed again.
-- A private vulnerability reporting channel has not yet been established (see
+- Private vulnerability reporting is available when the repository's
+  **Security** tab shows **Report a vulnerability**; if that button does not
+  exist, no private channel is operational yet (see
   [SECURITY.md](../SECURITY.md)).
 
 ### Residual risks of `scan`

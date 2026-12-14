@@ -19,13 +19,14 @@ The work added no feature, command or option.
 |---|---|
 | Platform | Linux x86-64 |
 | Toolchain | rustc and cargo 1.97.1 |
-| Provider | OpenSSL 4.0.3 (distribution package `4.0.3-1.fc45`) |
+| Provider for the audit and acceptance | OpenSSL 4.0.3 (distribution package `4.0.3-1.fc45`) |
+| Provider requalification | OpenSSL 4.0.4 (distribution package `4.0.4-1.fc45`), see below |
 | Third-party Rust dependencies | none; `unsafe_code = "forbid"` |
 
 ## Methodology
 
-1. A security audit of the baseline commit
-   `6c06be01e87691ee3582708842af816041b466e4`, by a reviewer who did not
+1. A security audit of the baseline source tree (git tree id
+   `a54d9f3732f336f609fc0f7a5e9d3a760d3f3598`), by a reviewer who did not
    implement the fixes, using code review and ten scripts that attack the
    built binary. All ten scripts were then run again separately, with the same
    results. One case (a hostile certificate name seen by `radar`) differed
@@ -79,6 +80,31 @@ Against the baseline, with the real provider unless stated:
 - Factual accuracy of registry contents and report rationale texts.
 - Platforms other than Linux x86-64, and other provider versions.
 
+## Provider requalification (4.0.4)
+
+On 2026-12-14 the host provider was updated to OpenSSL 4.0.4 (Fedora
+`openssl-4.0.4-1.fc45`, packages signed by Fedora, installed files verified
+with `rpm -V`), and the candidate was checked again. No parser or product code
+had changed.
+
+- The eight build, lint, test and documentation gates exited 0; 554 of 554
+  tests passed.
+- `kem` round trips for ML-KEM-512, 768 and 1024.
+- `sig` for ML-DSA-44, 65 and 87: valid signatures verified, and a modified
+  input gave exit status 3.
+- `secure`: encryption and decryption with the profile verified; a tampered
+  envelope and a CBC EnvelopedData message were rejected with no plaintext.
+- `radar` on loopback: `x25519` classified as classical and `X25519MLKEM768`
+  as hybrid.
+- `lab`: all five scenarios behaved as before; under `byte-budget` the hybrid
+  ClientHello was 1396 bytes against 316 for `x25519`.
+- `proof` create, sign, verify and tamper detection; `ci` passing and blocked
+  results.
+
+This is a requalification of behavior, not a new audit: the ten attack scripts
+and the independent security audit and acceptance described above ran on 4.0.3
+and were not repeated.
+
 ## Threat assumptions
 
 The assumptions of [THREAT_MODEL.md](THREAT_MODEL.md) apply. In particular:
@@ -98,8 +124,8 @@ enforcement success was reproduced.
 |---|---|---|---|
 | F1 | Low | A process left behind by the provider could keep `lab compare` running past its deadlines | Fixed, with a regression test; such processes are still not killed |
 | F2 | Informational | `proof verify` can report a present file as missing when a bundle has many extra entries; it still fails | Deferred |
-| F3 | Low | The tested provider version has a pending distribution update | Residual risk, see below |
-| F4 | Low (privacy) | Six early commits carry a personal author and committer e-mail address | Owner decision before publication; history not rewritten |
+| F3 | Low | The tested provider version has a pending distribution update | Closed by the update to 4.0.4 |
+| F4 | Low (privacy) | Six early commits carry a personal e-mail address: five as author and committer, one (a web merge) as author only | Owner decision before publication; history not rewritten |
 | F5 | Informational | `radar` fails closed when a peer sends application data before the client exits (output limit) | Documented |
 
 Acceptance found two outdated documentation statements, which were fixed, and
@@ -135,6 +161,14 @@ scope was fixed. The audit did not re-check it.
   checking. The product passes no such option, and the tested host
   configuration enables none.
 
+The host has since been updated to 4.0.4, which fixes the vulnerabilities
+listed above. On 2026-12-14, after the update, the distribution repositories had
+no pending OpenSSL security advisory, and the latest upstream OpenSSL advisory
+found was dated 2026-12-01 and fixed in 4.0.4. The Rust toolchain comes from
+rustup, so distribution advisories say nothing about it; on 2026-12-14 the
+official Rust blog showed no security advisory for the standard library or Cargo
+of 1.97.1.
+
 A version number is not proof of safety or of exposure. Check the current
 advisories for the provider you actually run.
 
@@ -150,7 +184,9 @@ advisories for the provider you actually run.
 - Discovery is textual. Skipped entries are not evaluated, so a gate can pass
   on a tree that uses cryptography it did not match.
 - A proof bundle does not authenticate which gate ran or what it returned.
-- No private vulnerability reporting channel exists yet
+- Private vulnerability reporting is available when the repository's
+  **Security** tab shows **Report a vulnerability**; if that button does not
+  exist, no private channel is operational yet
   ([SECURITY.md](../SECURITY.md)).
 
 The per-command residual risks in [THREAT_MODEL.md](THREAT_MODEL.md) remain.
@@ -168,11 +204,13 @@ report passes independent QA, independent security acceptance and the
 mandatory gates, and is merged.
 
 - **PRODUCT_SECURITY_QUALIFICATION: PASS**, for the experimental scope above.
-- **EXPERIMENTAL_RELEASE_READINESS: READY_FOR_S15**, with these prerequisites
-  before any publication:
-  1. a private vulnerability reporting channel;
-  2. an owner decision on the author e-mail metadata in early history;
-  3. the provider update.
+- **EXPERIMENTAL_RELEASE_READINESS: READY_FOR_S15**. The provider update, one
+  of its prerequisites, is done. Remaining before any publication, as of
+  2026-12-14:
+  1. a private vulnerability reporting channel, to be enabled and verified at
+     publication;
+  2. an owner decision on the author e-mail metadata in early history, and its
+     execution.
 - **PRODUCTION_CRYPTOGRAPHIC_QUALIFICATION: NOT_ESTABLISHED.**
 
 This report does not authorize making the repository public or releasing it.
