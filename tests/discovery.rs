@@ -55,6 +55,8 @@ Usage: horizon-pq [--help | --version]
        horizon-pq proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]
        horizon-pq proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>
        horizon-pq proof verify <BUNDLE> --public-key <FILE>
+       horizon-pq ci --help
+       horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
 ";
 
 const LIMITATIONS: &str = "
