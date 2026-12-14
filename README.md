@@ -144,8 +144,8 @@ enforced at run time per command family:
 | `secure` | OpenSSL 3.6.0 or later |
 
 `--help` and `--version` need no provider. This release candidate was
-qualified with @QUALIFIED_PROVIDER@; other versions that pass the minimum are
-not tested. A version number is not proof of safety: check the current
+qualified with OpenSSL 4.0.4 (Fedora `openssl-4.0.4-1.fc45`); other
+versions that pass the minimum are not covered by that qualification. A version number is not proof of safety: check the current
 advisories for the provider you run.
 
 ## Build
