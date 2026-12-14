@@ -31,6 +31,9 @@ src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 tests/cli.rs        integration tests for help, version and registry
 tests/ci.rs         integration tests for ci (synthetic fixtures)
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
+tests/kem.rs        integration tests for kem (real and fake provider)
+tests/signature.rs  integration tests for sig (real and fake provider)
+tests/secure.rs     integration tests for secure (real and fake provider)
 tests/risk.rs       integration tests for risk (synthetic fixtures)
 tests/migration.rs  integration tests for migrate (synthetic fixtures)
 tests/policy.rs     integration tests for policy (synthetic fixtures)
@@ -39,9 +42,10 @@ tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 ```
 
-The program is seven source files: `main.rs` depends on `registry.rs`,
-`discovery.rs`, `risk.rs`, `migration.rs`, `radar.rs` and `lab.rs`; `lab.rs` reuses the
-provider functions of `radar.rs`; `discovery.rs` and `risk.rs` each
+The program is thirteen source files: `main.rs` declares all the other modules
+and dispatches the commands; `lab.rs` and `kem.rs` reuse the provider functions
+of `radar.rs`; `signature.rs` and `secure.rs` reuse the helpers of `kem.rs`
+(see below for `proof.rs`); `discovery.rs` and `risk.rs` each
 depend on `registry.rs` and not on each other; `migration.rs` depends on
 `registry.rs` and on the usage type of `risk.rs`; `policy.rs` depends on
 `registry.rs` and on the `Usage` type and its compatibility function in
@@ -58,16 +62,17 @@ that are not valid UTF-8 are rejected instead of causing a panic. It handles
 `--help`, `--version`, the `registry` command (`list`, `show`, `--help`),
 the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
 (`assess`, `scan`, `--help`, and the scenario options), the `migrate` command
-(`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `radar`
-command (`probe`, `--help`) and the `lab` command, whose arguments are parsed
-in `lab.rs`. It renders registry
+(`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `policy`
+command, the `radar` command (`probe`, `--help`) and the `lab`, `kem`, `sig`,
+`secure`, `proof` and `ci` commands, whose arguments are parsed in `lab.rs`,
+`kem.rs`, `signature.rs`, `secure.rs`, `proof.rs` and `ci.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
 `scan`, `risk`, `radar` and `lab` diagnostics alike), writes results to stdout and errors to
 stderr, and reports results through its exit code (0 success, 1 incomplete
-scan, unreadable directory, failed probe, failed experiment or stdout write
-failure, 2 usage
-error). For
+scan, unreadable directory, failed probe, experiment or cryptographic, secure
+data or proof operation, or stdout write failure, 2 usage error or invalid
+directory argument, 3 `sig verify` INVALID or a blocking `ci gate`). For
 `scan` and `risk scan`, one shared function validates the directory argument
 with `lstat` (never following its final component) before calling the
 discovery engine. The name, version and description it prints come from
@@ -163,8 +168,9 @@ scan:    arguments -> main.rs (parse, lstat check) -> discovery::scan
          -> main.rs (render, escape) -> stdout / stderr / exit code
 ```
 
-`policy.rs` has no I/O, no argument parsing and no rendering; it is advisory
-and consulted by no other command.
+`policy.rs` has no I/O, no argument parsing and no rendering; its outcomes are
+advisory. Besides `policy` itself, `ci gate` consults it, and so does
+`proof create`, through the policy report renderer of `main.rs`.
 
 Data flow of `radar probe`:
 
@@ -225,9 +231,12 @@ the user names; `sig verify` writes none; `proof verify` writes only a private
 temporary snapshot that it removes) and the temporary laboratory
 certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy` and `ci` are offline
 and start no subprocess; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
-directories below the directory they are given. Only `radar probe` and `lab
-compare` use threads and subprocesses; `radar probe` reaches the network
-through the provider, and `lab compare` opens loopback sockets of its own.
+directories below the directory they are given. The operations of `kem`, `sig`,
+`secure` and `proof`, `radar probe` and `lab compare` run the provider as a
+subprocess through the bounded runner of `radar.rs`, which drains its output on
+threads; `lab compare` also starts its server itself and uses threads for its
+relay and server output. `radar probe` reaches the network through the
+provider, and `lab compare` opens loopback sockets of its own.
 HORIZON-PQ itself contains no TLS or cryptographic code.
 
 ## Future module boundaries (conceptual only)
@@ -246,10 +255,11 @@ separate concerns, for example:
   in `src/secure.rs` since HPQ-S10; nothing else.)
 - **Research**: experimental simulation and entropy studies.
 
-Apart from the textual discovery and HNDL indicator above, these boundaries
-are conceptual. No code, module or crate exists for them, and none will be
-created until a mission approves it. The package will be
-split into modules or crates only when an approved requirement needs it.
+Apart from the textual discovery, HNDL indicator and cryptographic operations
+above, these boundaries are conceptual. No code, module or crate exists for
+them, and none will be created until a mission approves it. The package will be
+split into further modules or crates only when an approved requirement needs
+it.
 
 ## Experimental research vs. production security components
 
@@ -279,8 +289,10 @@ AuthEnvelopedData creation and opening (ML-KEM-768, AES-256-GCM) to the same
 provider, validates the envelope against a fixed profile and stages recovered
 plaintext privately (see [SECURE_DATA.md](SECURE_DATA.md)). `radar`
 and `lab` delegate the TLS handshake, certificate verification and (for `lab`)
-certificate generation to the installed OpenSSL executable, a runtime
-requirement of those commands only. When
+certificate generation to the installed OpenSSL executable, and `proof` uses it
+for digests and signatures (see [PROOF.md](PROOF.md)). It is a runtime
+requirement of the `kem`, `sig`, `secure`, `proof`, `radar` and `lab`
+operations only. When
 cryptographic functionality is approved, the project will prefer
 well-reviewed, actively maintained cryptographic providers and implementations
 of the NIST standards (FIPS 203, FIPS 204, FIPS 205) over custom code. Using a

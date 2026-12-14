@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
@@ -88,6 +88,17 @@ impl Fixture {
             fs::remove_dir_all(&root).expect("remove stale fixture");
         }
         fs::create_dir_all(&root).expect("create fixture root");
+        Self { root }
+    }
+
+    /// A private fixture directly under the system temporary directory, short
+    /// enough for a Unix socket address wherever the checkout is.
+    fn short(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("hpq-{}-{name}", process::id()));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .expect("create private fixture root");
         Self { root }
     }
 
@@ -346,14 +357,14 @@ Limitations:
 
 #[test]
 fn mixed_fixture_exact_report() {
-    let fixture = Fixture::new("mixed");
+    let fixture = Fixture::short("mixed");
     build_mixed(&fixture);
     assert_complete(&fixture.scan(&["."]), MIXED_REPORT);
 }
 
 #[test]
 fn output_is_deterministic_across_runs() {
-    let fixture = Fixture::new("determinism");
+    let fixture = Fixture::short("determinism");
     build_mixed(&fixture);
     let first = fixture.scan(&["."]);
     let second = fixture.scan(&["."]);
@@ -678,7 +689,7 @@ fn nonexistent_and_empty_directory_argument() {
 
 #[test]
 fn regular_file_and_special_file_roots_rejected() {
-    let fixture = Fixture::new("rootfile");
+    let fixture = Fixture::short("rootfile");
     fixture.file("file.rs", b"RSA\n");
     fixture.socket("sock");
     assert_error(

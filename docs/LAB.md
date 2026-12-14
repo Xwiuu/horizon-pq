@@ -183,8 +183,10 @@ soon as the server certificate is signed. No trust store is read or changed:
 the client trusts only the laboratory CA.
 
 The directory is removed on every normal and handled failure path, and each
-attempt's server is killed and reaped and its threads joined before the next
-one starts. If the program is terminated abruptly (a signal such as `Ctrl-C`
+attempt's server is killed and reaped and its relay threads joined before the
+next one starts. Processes that the provider itself starts are not killed; a
+thread reading output that such a process holds open is not waited for and is
+left behind until the command exits. If the program is terminated abruptly (a signal such as `Ctrl-C`
 or `SIGKILL`, a power loss), **the directory and its throwaway key can remain**
 and may be deleted by hand. The server exits when its input pipe closes.
 

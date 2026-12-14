@@ -121,9 +121,15 @@ Save as `ci/hpq-gate.sh`:
 
 ```sh
 #!/bin/sh
-# Usage: hpq-gate.sh DIRECTORY   (HORIZON_PQ: path of the built binary)
+# Usage: hpq-gate.sh DIRECTORY   (HORIZON_PQ: absolute path of the built binary)
 set -u
-HORIZON_PQ=${HORIZON_PQ:-horizon-pq}
+case ${HORIZON_PQ:-} in
+    /*) ;;
+    *)
+        echo "gate: HORIZON_PQ must be the absolute path of the trusted binary" >&2
+        exit 2
+        ;;
+esac
 directory=${1:?directory to gate}
 
 status=0
