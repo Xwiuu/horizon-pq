@@ -66,6 +66,8 @@ Usage: horizon-pq [--help | --version]
        horizon-pq proof create <DIRECTORY> --policy <PROFILE> --usage <USAGE> --out-dir <DIRECTORY> [--confidentiality-years <N> --migration-years <N> --horizon-years <N> --exposure <EXPOSURE>]
        horizon-pq proof sign <BUNDLE> --private-key <FILE> --out-dir <DIRECTORY>
        horizon-pq proof verify <BUNDLE> --public-key <FILE>
+       horizon-pq ci --help
+       horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -79,6 +81,7 @@ Commands:
   sig        Run experimental ML-DSA signing and verification through OpenSSL
   secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL
   proof      Create, sign and verify offline migration evidence bundles through OpenSSL
+  ci         Gate a pipeline on policy outcomes through exit statuses
 
 Options:
   --help     Print help and exit
