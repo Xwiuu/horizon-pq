@@ -1,5 +1,9 @@
 # HORIZON-PQ
 
+**Post-Quantum Security Engineering Toolkit**
+
+Discover. Assess. Migrate. Protect. Verify.
+
 > **Status: experimental, pre-alpha.**
 > **The current version performs experimental ML-KEM and ML-DSA operations
 > and CMS file encryption through OpenSSL and provides no production-qualified
@@ -13,17 +17,15 @@ discovery, harvest-now-decrypt-later (HNDL) risk analysis, compatibility
 testing, post-quantum key management, hybrid cryptography, cryptographic
 agility, migration verification and isolated quantum research.
 
-Only a first, limited textual discovery, a first, algorithm-level HNDL
-planning indicator, a single-endpoint TLS 1.3 negotiation observation and a
-local loopback TLS experiment laboratory exist today (see below); the other
-capabilities do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for
-planned missions; a roadmap entry is not a commitment or an implementation.
+Only the limited capabilities listed below exist today. Several of them are
+first, narrow versions, and hybrid cryptography is not implemented (see
+[Deferred: hybrid cryptography](#deferred-hybrid-cryptography)). See
+[docs/ROADMAP.md](docs/ROADMAP.md) for mission status; a planned roadmap entry
+is not a commitment or an implementation.
 
 ## Current implementation status
 
-Version `0.1.0` contains the engineering foundation, a cryptographic registry,
-a textual discovery scanner, an informational HNDL assessment, a TLS 1.3
-negotiation inspector and a TLS experiment laboratory:
+Version `0.1.0` contains:
 
 - A single Cargo package (`horizon-pq`) producing one binary (`horizon-pq`).
 - A command-line interface that supports `--help`, `--version` and the
@@ -127,6 +129,25 @@ negotiation inspector and a TLS experiment laboratory:
 The initial supported platform is **Linux x86-64**. Other platforms are not
 tested.
 
+## Provider requirements
+
+HORIZON-PQ has no third-party Cargo dependencies, but it is not free of runtime
+dependencies: cryptographic operations are delegated to the `openssl`
+executable found on `PATH` (relative and empty `PATH` entries are ignored),
+with its libraries, configuration and trust store. The minimum version is
+enforced at run time per command family:
+
+| Commands | Required provider |
+|---|---|
+| `registry`, `scan`, `risk`, `migrate`, `policy`, `ci` | none |
+| `kem`, `sig`, `proof`, `radar probe`, `lab compare` | OpenSSL 3.5.0 or later |
+| `secure` | OpenSSL 3.6.0 or later |
+
+`--help` and `--version` need no provider. This release candidate was
+qualified with @QUALIFIED_PROVIDER@; other versions that pass the minimum are
+not tested. A version number is not proof of safety: check the current
+advisories for the provider you run.
+
 ## Build
 
 Requirements: a stable Rust toolchain with Cargo that supports the 2024
@@ -136,11 +157,84 @@ edition.
 cargo build --locked --release
 ```
 
-Run the tests. The `radar` and `lab` tests require OpenSSL 3.5.0 or later on
-`PATH` and loopback networking:
+Run the tests. Several of them call the real provider and require OpenSSL
+3.6.0 or later on `PATH`; the `radar` and `lab` tests also need loopback
+networking:
 
 ```bash
 cargo test --locked
+```
+
+## Install
+
+Install from a local checkout that you have reviewed, under a directory you
+own. HORIZON-PQ is not published to any package registry.
+
+```bash
+PREFIX="$HOME/.local/horizon-pq"
+cargo install --locked --path . --root "$PREFIX"
+HPQ="$PREFIX/bin/horizon-pq"
+"$HPQ" --version
+```
+
+## Quickstart
+
+Every input below is synthetic and created in a new temporary directory. The
+keys and certificates are throwaway examples: do not reuse them, and do not
+put real data through these commands. Run the blocks in the shell where `HPQ`
+was set above.
+
+Without a provider:
+
+```bash
+umask 077
+work=$(mktemp -d)
+cd "$work"
+mkdir source
+printf 'let a = "RSA";\nlet b = "ML-KEM-768";\n' > source/example.rs
+"$HPQ" scan source
+"$HPQ" migrate analyze source --usage key-establishment
+"$HPQ" ci gate source --policy pq-transition --usage key-establishment --mode report
+```
+
+Keys, signatures and an evidence bundle (OpenSSL 3.5.0 or later):
+
+```bash
+"$HPQ" kem keygen ML-KEM-768 --out-dir kem-keys
+"$HPQ" kem encaps --public-key kem-keys/public.pem --out-dir kem-sent
+"$HPQ" kem decaps --private-key kem-keys/private.pem \
+    --ciphertext kem-sent/ciphertext.bin --out-dir kem-received
+cmp kem-sent/shared-secret.bin kem-received/shared-secret.bin
+
+"$HPQ" sig keygen ML-DSA-65 --out-dir sig-keys
+"$HPQ" sig sign --private-key sig-keys/private.pem \
+    --input source/example.rs --out-dir signature
+"$HPQ" sig verify --public-key sig-keys/public.pem \
+    --input source/example.rs --signature signature/signature.bin
+
+"$HPQ" proof create source --policy pq-transition \
+    --usage key-establishment --out-dir bundle
+"$HPQ" proof sign bundle --private-key sig-keys/private.pem --out-dir signed-bundle
+"$HPQ" proof verify signed-bundle --public-key sig-keys/public.pem
+```
+
+File encryption (OpenSSL 3.6.0 or later). `secure` does not create
+certificates, so `openssl` makes a one-day synthetic CA and recipient:
+
+```bash
+openssl genpkey -algorithm ML-DSA-65 -out ca.key
+openssl req -x509 -new -key ca.key -subj "/CN=synthetic CA" -days 1 -out ca.crt
+openssl genpkey -algorithm ML-KEM-768 -out recipient.key
+openssl pkey -in recipient.key -pubout -out recipient.pub
+printf 'keyUsage=critical,keyEncipherment\n' > recipient.ext
+openssl x509 -new -subj "/CN=synthetic recipient" -force_pubkey recipient.pub \
+    -CA ca.crt -CAkey ca.key -days 1 -extfile recipient.ext -out recipient.crt
+
+"$HPQ" secure encrypt --recipient recipient.crt \
+    --input source/example.rs --out-dir encrypted
+"$HPQ" secure decrypt --recipient recipient.crt --private-key recipient.key \
+    --input encrypted/envelope.der --out-dir decrypted
+cmp source/example.rs decrypted/plaintext.bin
 ```
 
 ## Usage
@@ -308,9 +402,40 @@ provider requirement and connects to nothing outside your host. See
   and sources.
 - [docs/RISK.md](docs/RISK.md): HNDL assessment model, rules, sources and
   limitations.
-- [docs/ROADMAP.md](docs/ROADMAP.md): planned missions.
+- [docs/ROADMAP.md](docs/ROADMAP.md): missions and their status.
+- [docs/SECURITY_QUALIFICATION.md](docs/SECURITY_QUALIFICATION.md): internal
+  security qualification, residual risks and limits.
+- [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md): v0.1.0 release notes.
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): threat model.
 - [SECURITY.md](SECURITY.md): security status and vulnerability reporting.
+
+## Security limitations
+
+- Pre-alpha: no production-qualified cryptographic protection, no FIPS module
+  validation, no compliance claim and no independent third-party certification.
+- Private keys are stored unencrypted; keys, recovered plaintext and staging
+  files are protected only by file permissions and are not securely erased.
+- The host, the `openssl` provider on `PATH` with its configuration and trust
+  store, and the directories you use are trusted.
+- Discovery and CI gate findings are textual matches, not proof of use, and
+  discovery is not complete.
+- Verifying an evidence bundle does not prove that a migration is complete.
+
+See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the assumptions and
+residual risks of each command.
+
+## Deferred: hybrid cryptography
+
+A standalone hybrid KEM is **deferred and not implemented**. The hybrid TLS
+group `X25519MLKEM768` appears only in the `radar` observation and the `lab`
+experiment, where OpenSSL performs it.
+
+## Contributing and reporting
+
+Changes are accepted through reviewed pull requests; do not push directly to
+`main`. Releases are made only with the maintainer's authorization. Report
+vulnerabilities as described in [SECURITY.md](SECURITY.md), never in a public
+issue.
 
 ## License
 
