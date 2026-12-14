@@ -152,7 +152,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | TLS interception by the relay | The relay copies opaque bytes; it has no keys and no TLS code. |
 | Another process's connection judged as the client's | The relay accepts once and keeps its listener open until the client has finished, so a queued client is never reset and ends as a laboratory failure; a client that reports a failed TCP connect is one too, before any outcome. |
 | Laboratory files created in the working directory | A relative temporary directory is refused. |
-| Hanging or unbounded experiment | Run count, overall, attempt, step and socket deadlines; output and forwarded-byte limits; sequential attempts; servers killed and reaped and threads joined. |
+| Hanging or unbounded experiment | Run count, overall, attempt, step and socket deadlines; output and forwarded-byte limits; sequential attempts; servers killed and reaped and relay threads joined (the server output reader is not joined). |
 | Laboratory results read as network or production conclusions | Every report ends with measurement notes; [LAB.md](LAB.md) separates stream chunking, artificial delay and stream limits from real network behavior. |
 | `ci`: a job passing although the evaluation was not completed or blocking was misconfigured | Incomplete scans exit 1 and never report `PASS`; `enforce` requires an explicit `--fail-on`; `report` rejects `--fail-on`; unknown, duplicate or missing arguments exit 2 before anything is scanned; an output write failure exits 1. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
