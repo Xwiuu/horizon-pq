@@ -19,20 +19,23 @@ There are no security guarantees for any version at this stage.
 
 ## Reporting a vulnerability
 
-A dedicated private vulnerability reporting channel has **not yet been
-established**. Until one is announced in this file:
+The private reporting channel is GitHub private vulnerability reporting: on the
+repository's **Security** tab, choose **Report a vulnerability**.
+
+**If that button does not exist, no private channel is operational yet.** In
+that case:
 
 - **Do not disclose vulnerability details publicly.** Do not open public
   issues, pull requests, discussions or posts that describe the
   vulnerability, a proof of concept or an exploit.
-- Keep the details private until a private reporting channel is published
-  here and the maintainers have had a reasonable opportunity to respond.
+- Keep the details private until a private reporting channel is available and
+  the maintainers have had a reasonable opportunity to respond.
 
-When a private channel is available, this section will describe how to use
-it. No email address or other contact is published for security reports at
-this time; treat any address claiming to be one as unverified.
+Even when the button exists, never report a vulnerability in a public issue. No
+email address is published for security reports; treat any address claiming to
+be one as unverified.
 
-When reporting through the future channel, please include:
+When reporting, please include:
 
 - The affected version or commit.
 - A description of the issue and its potential impact.

@@ -24,8 +24,8 @@ The work added no feature, command or option.
 
 ## Methodology
 
-1. A security audit of the baseline commit
-   `6c06be01e87691ee3582708842af816041b466e4`, by a reviewer who did not
+1. A security audit of the baseline source tree (git tree id
+   `a54d9f3732f336f609fc0f7a5e9d3a760d3f3598`), by a reviewer who did not
    implement the fixes, using code review and ten scripts that attack the
    built binary. All ten scripts were then run again separately, with the same
    results. One case (a hostile certificate name seen by `radar`) differed
