@@ -41,6 +41,9 @@ Since HPQ-S12, `proof` (see [PROOF.md](PROOF.md)) creates, signs and verifies
 offline evidence bundles through the same executable, writing new private
 directories the user names (`proof verify` writes only a private temporary
 snapshot that it removes).
+Since HPQ-S13, `ci gate` (see [DEVSECOPS.md](DEVSECOPS.md)) reads a
+directory like `scan` and sets an exit status for the invoking pipeline; it is
+offline, starts no subprocess and writes no file.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -151,6 +154,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 | Laboratory files created in the working directory | A relative temporary directory is refused. |
 | Hanging or unbounded experiment | Run count, overall, attempt, step and socket deadlines; output and forwarded-byte limits; sequential attempts; servers killed and reaped and threads joined. |
 | Laboratory results read as network or production conclusions | Every report ends with measurement notes; [LAB.md](LAB.md) separates stream chunking, artificial delay and stream limits from real network behavior. |
+| `ci`: a job passing although the evaluation was not completed or blocking was misconfigured | Incomplete scans exit 1 and never report `PASS`; `enforce` requires an explicit `--fail-on`; `report` rejects `--fail-on`; unknown, duplicate or missing arguments exit 2 before anything is scanned; an output write failure exits 1. |
 | Unreviewed or malicious changes | By project convention, changes are proposed through pull requests and reviewed before merging; this is not yet technically enforced (no branch protection is configured). |
 
 ## Limitations
@@ -306,7 +310,23 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   open no network connection and write no file, so a hostile provider on
   `PATH` is not reachable from them.
 - Hybrid constructions are not modeled (HPQ-S09 deferred).
-- Nothing is enforced: other commands ignore the policy.
+- `policy` enforces nothing and other commands ignore the policy; only
+  `ci gate` turns outcomes into an exit status.
+
+### Residual risks of `ci`
+
+- **Textual evidence**: the gate can block on a comment and pass code that
+  uses an algorithm without naming it. A passing gate is not evidence of
+  security or compliance.
+- **Evasion**: whoever writes the scanned tree can avoid a match, or place it
+  in a skipped entry (hidden, symbolic link, excluded directory, unsupported
+  extension, over 1 MiB). Skipped entries do not make the scan incomplete.
+- **Operator-declared usage**: one usage applies to every finding; a wrong
+  declaration yields wrong outcomes.
+- **Pipeline control**: whoever can change the pipeline definition, the gate
+  script or the binary can disable the gate, and so can a pipeline that
+  discards the exit status.
+- **Residual risks of `scan`** apply to `ci gate`.
 
 ### Residual risks of `proof`
 
