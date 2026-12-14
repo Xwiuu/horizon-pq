@@ -20,7 +20,8 @@ OpenSSL does all of it. It is offline: it opens no sockets.
   Kyber submission: the algorithms are not interoperable.
 
 The provider commands were verified against OpenSSL 4.0.3 (Fedora 45) on
-2026-12-09. A provider supports this command only from OpenSSL 3.5.0. Using
+2026-12-09, and behaviour was requalified on 4.0.4
+(see [SECURITY_QUALIFICATION.md](SECURITY_QUALIFICATION.md)). A provider supports this command only from OpenSSL 3.5.0. Using
 OpenSSL does not make HORIZON-PQ validated or certified: **no FIPS 140 module
 validation is claimed.**
 

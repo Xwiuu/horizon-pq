@@ -125,7 +125,7 @@ enforcement success was reproduced.
 | F1 | Low | A process left behind by the provider could keep `lab compare` running past its deadlines | Fixed, with a regression test; such processes are still not killed |
 | F2 | Informational | `proof verify` can report a present file as missing when a bundle has many extra entries; it still fails | Deferred |
 | F3 | Low | The tested provider version has a pending distribution update | Closed by the update to 4.0.4 |
-| F4 | Low (privacy) | Six early commits carry a personal e-mail address: five as author and committer, one (a web merge) as author only | Owner decision before publication; history not rewritten |
+| F4 | Low (privacy) | Commit author metadata in early history | Sanitized by a history rewrite before publication; the owner closed the item, accepting the residual risk |
 | F5 | Informational | `radar` fails closed when a peer sends application data before the client exits (output limit) | Documented |
 
 Acceptance found two outdated documentation statements, which were fixed, and
@@ -206,11 +206,8 @@ mandatory gates, and is merged.
 - **PRODUCT_SECURITY_QUALIFICATION: PASS**, for the experimental scope above.
 - **EXPERIMENTAL_RELEASE_READINESS: READY_FOR_S15**. The provider update, one
   of its prerequisites, is done. Remaining before any publication, as of
-  2026-12-14:
-  1. a private vulnerability reporting channel, to be enabled and verified at
-     publication;
-  2. an owner decision on the author e-mail metadata in early history, and its
-     execution.
+  2026-12-14: a private vulnerability reporting channel, to be enabled and
+  verified at publication.
 - **PRODUCTION_CRYPTOGRAPHIC_QUALIFICATION: NOT_ESTABLISHED.**
 
 This report does not authorize making the repository public or releasing it.

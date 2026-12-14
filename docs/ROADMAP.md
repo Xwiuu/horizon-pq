@@ -26,7 +26,7 @@ security property.
 | S12 | Migration Proof Engine | Implemented |
 | S13 | DevSecOps Integration | Implemented |
 | S14 | Security Qualification | Implemented |
-| S15 | Public Release | In preparation; nothing published |
+| S15 | Public Release | v0.1.0 experimental preview prepared; publication status is shown on the releases page |
 | S16 | Quantum Simulation Lab | Planned |
 | S17 | Entropy Research | Planned |
 | S18 | Cryptographic Resilience | Planned |
