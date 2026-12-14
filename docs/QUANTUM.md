@@ -7,8 +7,9 @@ published v0.1.0 binary does not include it; build from `main` to use it.
 classical computer. It is for studying and checking textbook circuits. It is
 **not** quantum hardware or an accelerator, **not** a cryptographic provider and
 **not** a source of randomness: the probabilities it prints are numbers computed
-deterministically, not physical quantum entropy. It shares no code with the
-cryptographic commands, and nothing it prints should be used as a key, seed or
+deterministically, not physical quantum entropy. It shares no simulation or
+cryptographic code with the cryptographic commands (only the argument escaping
+helper used in error messages), and nothing it prints should be used as a key, seed or
 security result.
 
 The mathematics below is established; the project claims no novelty. Items
