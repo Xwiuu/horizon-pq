@@ -1,3 +1,4 @@
+mod ci;
 mod discovery;
 mod kem;
 mod lab;
@@ -108,6 +109,12 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " proof verify <BUNDLE> --public-key <FILE>\n",
+            "       ",
+            name!(),
+            " ci --help\n",
+            "       ",
+            name!(),
+            " ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...\n",
         )
     };
 }
@@ -130,6 +137,19 @@ macro_rules! policy_usage {
             "       ",
             name!(),
             " policy --help\n",
+        )
+    };
+}
+
+macro_rules! ci_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " ci --help\n",
+            "       ",
+            name!(),
+            " ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...\n",
         )
     };
 }
@@ -314,10 +334,33 @@ const HELP: &str = concat!(
     "  sig        Run experimental ML-DSA signing and verification through OpenSSL\n",
     "  secure     Encrypt and decrypt files with CMS AuthEnvelopedData and ML-KEM through OpenSSL\n",
     "  proof      Create, sign and verify offline migration evidence bundles through OpenSSL\n",
+    "  ci         Gate a pipeline on policy outcomes through exit statuses\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
     "  --version  Print version and exit\n",
+);
+const CI_USAGE: &str = ci_usage!();
+const CI_HELP: &str = concat!(
+    "Gate a pipeline on HORIZON-PQ experimental internal policy outcomes for the\n",
+    "textual findings of one directory scan. Offline and read-only. The command\n",
+    "only sets an exit status for the invoking pipeline; a blocking result is not\n",
+    "a confirmed vulnerability, and a passing one is not a security approval.\n",
+    "\n",
+    ci_usage!(),
+    "\n",
+    "PROFILE: compatibility | pq-transition | pq-preferred\n",
+    "USAGE: signature | key-establishment | encryption | hashing | unknown\n",
+    "MODE: report (never blocks; --fail-on is rejected)\n",
+    "      enforce (requires at least one --fail-on)\n",
+    "OUTCOME: DENIED | RESTRICTED | CONTEXT_REQUIRED | INCOMPATIBLE_USAGE\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Complete evaluation: nothing blocked, or report mode\n",
+    "  1  Directory scan incomplete, directory unreadable, or output write failure\n",
+    "  2  Usage error, unknown profile, invalid value, invalid DIRECTORY\n",
+    "  3  Enforce mode: at least one finding has a --fail-on outcome\n",
+    "Details: docs/DEVSECOPS.md\n",
 );
 const PROOF_USAGE: &str = proof_usage!();
 const PROOF_HELP: &str = concat!(
@@ -702,6 +745,9 @@ fn main() -> ExitCode {
         }
         if first == "proof" {
             return finish(proof(rest));
+        }
+        if first == "ci" {
+            return finish(ci(rest));
         }
     }
     match run(&args) {
@@ -2155,6 +2201,15 @@ fn proof(args: &[OsString]) -> Outcome {
         Ok(proof::Command::Help) => Outcome::success(PROOF_HELP.to_owned()),
         Ok(command) => proof::run(&command),
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{PROOF_USAGE}")),
+    }
+}
+
+fn ci(args: &[OsString]) -> Outcome {
+    match ci::parse(args) {
+        Ok(ci::Command::Help) => Outcome::success(CI_HELP.to_owned()),
+        Ok(ci::Command::Gate(gate)) => ci::run(&gate),
+        Err(ci::Error::Usage(first_line)) => Outcome::error(2, format!("{first_line}\n{CI_USAGE}")),
+        Err(ci::Error::Profile(message)) => Outcome::error(2, message),
     }
 }
 
