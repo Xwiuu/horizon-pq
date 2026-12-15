@@ -286,6 +286,61 @@ if [ "$mode" = full ]; then
     fi
 fi
 
+# ---------------------------------------------------------------- MCP
+# The optional MCP integration (integrations/mcp, docs/MCP.md) and the skill
+# paragraph that refers to it. Structural checks only; no process is started.
+echo "== MCP integration"
+mcp_tools="hpq_version hpq_registry_list hpq_registry_show hpq_scan hpq_risk_assess hpq_risk_scan hpq_migrate_assess hpq_migrate_analyze hpq_policy_check hpq_ci_report"
+if [ -f "$skillmd" ]; then
+    grep -q '^## Optional MCP tools$' "$skillmd"; check "SKILL.md must have an 'Optional MCP tools' section" $?
+    [ "$(grep -c '^## Optional MCP tools$' "$skillmd")" -eq 1 ]; check "SKILL.md must have exactly one MCP section" $?
+    mcp_sec=$(sed -n '/^## Optional MCP tools$/,/^## /p' "$skillmd")
+    lsec=$(printf '%s' "${mcp_sec,,}" | tr '\n' ' ' | tr -s ' ')
+    for term in "only when" "otherwise follow the cli" "execution_status" "incomplete" "not a security verdict" "untrusted" "never install" "enforce" "model provider" "report mode only"; do
+        [[ $lsec == *"$term"* ]]; check "MCP section should state: $term" $?
+    done
+    for t in $mcp_tools; do
+        [[ $mcp_sec == *"\`$t\`"* ]]; check "MCP section must list the tool $t" $?
+    done
+    while IFS= read -r used; do
+        [[ " $mcp_tools " == *" $used "* ]]; check "SKILL.md mentions an unknown MCP tool: $used" $?
+    done < <(grep -o 'hpq_[a-z][a-z_]*' "$skillmd" | sort -u)
+    # No duplicated cryptographic guidance: the rules live in one section only.
+    [ "$(grep -c '^## Cryptographic rules$' "$skillmd")" -eq 1 ]; check "SKILL.md must keep a single 'Cryptographic rules' section" $?
+    [[ $lsec != *"drop-in"* && $lsec != *"ml-kem"* && $lsec != *"quantum-safe"* ]]; check "MCP section must not repeat cryptographic guidance" $?
+    [[ $lsec != *"npm"* && $lsec != *"cargo install"* && $lsec != *"curl"* ]]; check "MCP section must not give install commands" $?
+fi
+mcpdir="$repo/integrations/mcp"
+[ -f "$mcpdir/Cargo.toml" ]; check "integrations/mcp/Cargo.toml is missing" $?
+[ -f "$mcpdir/Cargo.lock" ]; check "integrations/mcp/Cargo.lock is missing" $?
+grep -q '^\[workspace\]' "$mcpdir/Cargo.toml" 2>/dev/null; check "integrations/mcp must be its own workspace root" $?
+grep -qE '^rmcp = \{ version = "=[0-9]+\.[0-9]+\.[0-9]+"' "$mcpdir/Cargo.toml" 2>/dev/null; check "rmcp must be pinned to an exact stable version" $?
+grep -q 'default-features = false' "$mcpdir/Cargo.toml" 2>/dev/null; check "rmcp must use default-features = false" $?
+! grep -qE 'git *=|rmcp.*(beta|alpha|rc)' "$mcpdir/Cargo.toml" 2>/dev/null; check "the MCP package must not use git or pre-release dependencies" $?
+! grep -qE 'rmcp|tokio|serde' "$repo/Cargo.toml"; check "the Core Cargo.toml must stay free of MCP dependencies" $?
+grep -q 'integrations/mcp/target' "$repo/.gitignore" 2>/dev/null; check ".gitignore must ignore integrations/mcp/target" $?
+mcpdoc="$repo/docs/MCP.md"
+if [ -f "$mcpdoc" ]; then
+    ok
+    for t in $mcp_tools; do
+        grep -q "$t" "$mcpdoc"; check "docs/MCP.md must document $t" $?
+    done
+    for term in "--root" "--binary" "--timeout-secs" "--max-output-bytes" "Cargo.lock" "OSV" "symbolic link" "execution_status" "output_limit_exceeded" "not a sandbox" "to be verified" "model provider"; do
+        grep -qi -- "$term" "$mcpdoc"; check "docs/MCP.md should mention: $term" $?
+    done
+else
+    fail "docs/MCP.md does not exist"
+fi
+grep -q 'docs/MCP.md' "$repo/README.md"; check "README.md must point to docs/MCP.md" $?
+if [ -d "$mcpdir/src" ]; then
+    # stdout belongs to the protocol: only --help and --version may print.
+    ! grep -rnE '(^|[^e])(println|print)!' "$mcpdir/src" --include='*.rs' | grep -v 'src/main.rs' | grep -q .; check "only main.rs may write to stdout (usage and --version), never the server modules" $?
+    n=$(grep -E '(^|[^e])(println|print)!' "$mcpdir/src/main.rs" | wc -l)
+    [ "$n" -le 2 ]; check "main.rs writes to stdout in at most two places: --help and --version ($n found)" $?
+    ! grep -rqE 'TcpStream|TcpListener|UdpSocket|UnixListener|reqwest|hyper|std::fs::(write|File::create|remove|rename|create_dir)|OpenOptions' "$mcpdir/src"; check "the adapter sources must contain no network or file-writing code" $?
+    ! grep -rqE 'Command::new\("(/bin/)?(sh|bash)"|\.arg\("-c"\)' "$mcpdir/src"; check "the adapter sources must not spawn a shell" $?
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then
     echo "OK: $checks checks passed"
