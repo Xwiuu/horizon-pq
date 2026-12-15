@@ -7,10 +7,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::escape;
@@ -22,6 +22,9 @@ const SYSTEM_SOURCE: &str = "/dev/urandom";
 /// Below 5 expected observations in each of the 256 categories.
 const CHI_SQUARE_MINIMUM: u64 = 5 * 256;
 const BOUND_TOLERANCE: f64 = 1e-9;
+/// `O_NONBLOCK` of `asm-generic/fcntl.h` (x86-64 Linux). Without it, opening a
+/// FIFO blocks until a writer appears; it has no effect on regular files.
+const O_NONBLOCK: i32 = 0o4000;
 
 const HEADER: &str = "\
 HORIZON-PQ entropy report
@@ -262,7 +265,11 @@ fn system_stats(path: &Path, bytes: u64) -> Result<Stats, Failure> {
 /// Opens the file that `checked` described, rejecting a replacement.
 fn open_checked(path: &Path, checked: &Metadata, shown: &str) -> Result<File, Failure> {
     let failed = || Failure::io(format!("cannot read file '{shown}'"));
-    let file = File::open(path).map_err(|_| failed())?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+        .map_err(|_| failed())?;
     let opened = file.metadata().map_err(|_| failed())?;
     if !opened.is_file() || (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
         return Err(Failure::io("input file changed before it was read"));
@@ -571,6 +578,32 @@ mod tests {
         assert!(open_checked(&manifest.join("Cargo.toml"), &checked, "x").is_ok());
         let failure = open_checked(&manifest.join("LICENSE"), &checked, "x").expect_err("replaced");
         assert_eq!(failure.code, 1);
+    }
+
+    #[test]
+    fn a_fifo_swapped_in_after_the_check_does_not_block_the_open() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let checked = std::fs::symlink_metadata(manifest.join("Cargo.toml")).expect("stat");
+        let fifo = std::env::temp_dir().join(format!("hpq-entropy-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_file(&fifo);
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo");
+        assert!(made.success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let path = fifo.clone();
+        std::thread::spawn(move || {
+            let result = open_checked(&path, &checked, "x").map(drop);
+            let _ = sender.send(result.map_err(|failure| (failure.code, failure.message)));
+        });
+        // A blocking open would never answer: no writer ever opens the FIFO.
+        let result = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        let _ = std::fs::remove_file(&fifo);
+        assert_eq!(
+            result.expect("the open returned"),
+            Err((1, "input file changed before it was read".to_owned()))
+        );
     }
 
     #[test]

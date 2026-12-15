@@ -34,6 +34,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
        horizon-pq quantum <COMMAND>
        horizon-pq entropy <COMMAND>
+       horizon-pq resilience <COMMAND>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -50,6 +51,7 @@ Commands:
   ci         Gate a pipeline on policy outcomes through exit statuses
   quantum    Simulate small quantum circuits classically (experimental)
   entropy    Observe statistics of binary samples (experimental, no certification)
+  resilience Check expected rejections of the cryptographic commands (experimental)
 
 Options:
   --help     Print help and exit
@@ -84,6 +86,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
        horizon-pq quantum <COMMAND>
        horizon-pq entropy <COMMAND>
+       horizon-pq resilience <COMMAND>
 ";
 
 fn run<S: AsRef<OsStr>>(args: &[S]) -> Output {

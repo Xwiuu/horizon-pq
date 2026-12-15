@@ -3,7 +3,7 @@
 ## Current architecture (0.1.0)
 
 This section describes `main`. The published v0.1.0 binary does not include
-`quantum` or `entropy`, which were added after it.
+`quantum`, `entropy` or `resilience`, which were added after it.
 
 HORIZON-PQ is a **single Cargo package** (`horizon-pq`) that builds a single
 binary (`horizon-pq`):
@@ -35,6 +35,9 @@ src/quantum.rs      classical state-vector simulator: parsing, gates, report
                     (unit tests; no process, file or network use)
 src/entropy.rs      descriptive statistics of binary samples: parsing, bounded
                     reads, report (unit tests; no process or network use)
+src/resilience.rs   fixed experiments over the kem, signature, secure and
+                    proof engines: scenarios, classification, private
+                    workspace, report
 tests/cli.rs        integration tests for help, version and registry
 tests/ci.rs         integration tests for ci (synthetic fixtures)
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
@@ -49,9 +52,10 @@ tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 tests/quantum.rs    integration tests for quantum (analytic and dense reference)
 tests/entropy.rs    integration tests for entropy (hand-derived values)
+tests/resilience.rs integration tests for resilience (real and fake provider)
 ```
 
-The program is fifteen source files: `main.rs` declares all the other modules
+The program is sixteen source files: `main.rs` declares all the other modules
 and dispatches the commands; `lab.rs` and `kem.rs` reuse the provider functions
 of `radar.rs`; `signature.rs` and `secure.rs` reuse the helpers of `kem.rs`
 (see below for `proof.rs`); `discovery.rs` and `risk.rs` each
@@ -66,7 +70,10 @@ provider, workspace and input helpers of `kem.rs`, the key checks of
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks. `quantum.rs` also uses only that
 escaping function, and no other module uses `quantum.rs`. The same holds for
-`entropy.rs`.
+`entropy.rs`. `resilience.rs` calls the operations of `kem.rs`,
+`signature.rs`, `secure.rs` and `proof.rs` in process, and the bounded provider
+call of `kem.rs` for its certificates; `signature.rs`, `secure.rs` and
+`proof.rs` tell it which check rejected an input. No other module uses it.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
@@ -75,16 +82,17 @@ the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
 (`assess`, `scan`, `--help`, and the scenario options), the `migrate` command
 (`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `policy`
 command, the `radar` command (`probe`, `--help`) and the `lab`, `kem`, `sig`,
-`secure`, `proof`, `ci`, `quantum` and `entropy` commands, whose arguments are parsed in
-`lab.rs`, `kem.rs`, `signature.rs`, `secure.rs`, `proof.rs`, `ci.rs`,
-`quantum.rs` and `entropy.rs`. It renders registry
+`secure`, `proof`, `ci`, `quantum`, `entropy` and `resilience` commands, whose
+arguments are parsed in `lab.rs`, `kem.rs`, `signature.rs`, `secure.rs`,
+`proof.rs`, `ci.rs`, `quantum.rs`, `entropy.rs` and `resilience.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
 `scan`, `risk`, `radar` and `lab` diagnostics alike), writes results to stdout and errors to
 stderr, and reports results through its exit code (0 success, 1 incomplete
 scan, unreadable directory, failed probe, experiment or cryptographic, secure
-data or proof operation, or stdout write failure, 2 usage error or invalid
-directory argument, 3 `sig verify` INVALID or a blocking `ci gate`). For
+data or proof operation, incomplete `resilience` run, or stdout write failure,
+2 usage error or invalid directory argument, 3 `sig verify` INVALID, a blocking
+`ci gate` or a `resilience` run with an unexpected observation). For
 `scan` and `risk scan`, one shared function validates the directory argument
 with `lstat` (never following its final component) before calling the
 discovery engine. The name, version and description it prints come from
@@ -208,6 +216,16 @@ arguments -> ci::parse -> scan_root once -> policy::evaluate per finding
           -> pure verdict -> render -> main.rs -> stdout / stderr / exit code
 ```
 
+Data flow of `resilience`:
+
+```text
+arguments -> resilience::parse -> resolve openssl, version
+          -> private 0700 directory under TMPDIR -> per suite: engine
+             operations on synthetic data -> modify a private copy
+          -> classify the exact engine result -> remove directory
+          -> main.rs -> stdout / stderr / exit code
+```
+
 Data flow of `secure`:
 
 ```text
@@ -241,7 +259,8 @@ There are no libraries, configuration files or persistent state. The only
 files written are the artifacts of `kem`, `sig`, `secure` and `proof` (new private directories
 the user names; `sig verify` writes none; `proof verify` writes only a private
 temporary snapshot that it removes) and the temporary laboratory
-certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `quantum` and `entropy` are offline
+certificates and key of `lab compare`, removed before it returns, and the
+private temporary workspace of `resilience`, removed likewise. `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `quantum` and `entropy` are offline
 and start no subprocess; `entropy` reads only the file it is given or
 `/dev/urandom`; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
 directories below the directory they are given. The operations of `kem`, `sig`,
@@ -269,8 +288,9 @@ separate concerns, for example:
 - **Research**: experimental simulation and entropy studies. (A first
   classical state-vector simulator exists in `src/quantum.rs` since HPQ-S16,
   see [QUANTUM.md](QUANTUM.md), and descriptive statistics of binary samples
-  in `src/entropy.rs` since HPQ-S17, see [ENTROPY.md](ENTROPY.md); nothing
-  else.)
+  in `src/entropy.rs` since HPQ-S17, see [ENTROPY.md](ENTROPY.md); a fixed
+  resilience laboratory in `src/resilience.rs` since HPQ-S18, see
+  [RESILIENCE.md](RESILIENCE.md); nothing else.)
 
 Apart from the textual discovery, HNDL indicator, cryptographic operations and
 research modules above, these boundaries are conceptual. No code, module or crate exists for

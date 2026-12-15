@@ -59,6 +59,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
        horizon-pq quantum <COMMAND>
        horizon-pq entropy <COMMAND>
+       horizon-pq resilience <COMMAND>
 ";
 
 const LIMITATIONS: &str = "

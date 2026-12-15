@@ -596,12 +596,7 @@ fn decaps(private_key: &OsStr, ciphertext: &OsStr, out_dir: &OsStr) -> Result<St
     )?
     .ok_or("private key is not an ML-KEM key")?;
     if ct.size != set.ciphertext_size() {
-        return Err(format!(
-            "ciphertext is {} bytes; {} requires {} bytes",
-            ct.size,
-            set.name(),
-            set.ciphertext_size()
-        ));
+        return Err(wrong_ciphertext_size(set, ct.size));
     }
     within(out, |ws| {
         let secret = ws.precreate("shared-secret.bin")?;
@@ -641,6 +636,15 @@ fn decaps(private_key: &OsStr, ciphertext: &OsStr, out_dir: &OsStr) -> Result<St
             limitations(true)
         ))
     })
+}
+
+/// The refusal of a ciphertext whose length does not fit the key's set.
+pub(crate) fn wrong_ciphertext_size(set: Set, size: u64) -> String {
+    format!(
+        "ciphertext is {size} bytes; {} requires {} bytes",
+        set.name(),
+        set.ciphertext_size()
+    )
 }
 
 fn limitations(decaps: bool) -> String {

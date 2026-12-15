@@ -50,6 +50,10 @@ arguments alone.
 Since HPQ-S17, also after v0.1.0, `entropy` (see [ENTROPY.md](ENTROPY.md))
 reads one operator-named file or `/dev/urandom` and prints aggregate
 statistics; it starts no subprocess and writes no file.
+Since HPQ-S18, also after v0.1.0, `resilience` (see
+[RESILIENCE.md](RESILIENCE.md)) runs fixed experiments on throwaway keys and
+synthetic data through the `kem`, `sig`, `secure` and `proof` operations, in a
+private temporary directory that it removes; it takes no operator file.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -385,14 +389,31 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   data.
 - The final path component is checked and not followed, and the opened file
   must be the one checked; parent directories are trusted. This is not
-  race-free: a file swapped for a FIFO between check and open can block the
-  command, and concurrent modification that keeps the size is not detected.
+  race-free. The open is non-blocking, so a FIFO swapped in between check and
+  open is rejected instead of blocking the command; concurrent modification
+  that keeps the size is not detected.
 - The sample stays in process memory only as a 64 KiB read buffer and
   counters, but it is not securely erased (nor are operating-system caches).
 - `/dev/urandom` is the kernel CSPRNG, trusted as part of the host; its output
   is not raw physical entropy.
 - Work is bounded at 16 MiB per source; repeated or concurrent invocations are
   not limited.
+
+### Residual risks of `resilience`
+
+- **Mistaken for certification**: the scenarios are a few fixed changes. A
+  run with only expected observations does not show that an algorithm, the
+  provider or HORIZON-PQ is secure or resists attacks.
+- **Refusals**: `REFUSED_BY_PROVIDER` rests on the provider's exit status and
+  message and may include an internal provider error; it alone does not prove
+  tampering. A profile rejection does not exercise authenticated decryption.
+- **Temporary secrets**: throwaway private keys and shared secrets exist in a
+  mode 0700 directory under `TMPDIR` while the command runs. A killed process
+  leaves it behind, and deletion is not secure erasure.
+- The `openssl` executable on `PATH`, its configuration, the host and `TMPDIR`
+  are trusted. A provider that lies can produce any observation.
+- The run is bounded (18 scenarios, per-call and run deadlines); concurrent
+  invocations are not limited.
 
 ## Security non-goals
 

@@ -29,4 +29,4 @@ security property.
 | S15 | Public Release | v0.1.0 experimental preview prepared; publication status is shown on the releases page |
 | S16 | Quantum Simulation Lab | Implemented (experimental), after v0.1.0; not part of that release |
 | S17 | Entropy Research | Implemented (experimental), after v0.1.0; not part of that release |
-| S18 | Cryptographic Resilience | Planned |
+| S18 | Cryptographic Resilience | Implemented (experimental), after v0.1.0; not part of that release |

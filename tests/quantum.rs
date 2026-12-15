@@ -660,3 +660,19 @@ fn stdout_write_failure_exits_1_without_panic() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
     }
 }
+
+#[test]
+fn help_says_the_report_lists_amplitudes_and_probabilities() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_horizon-pq"))
+        .args(["quantum", "--help"])
+        .output()
+        .expect("run");
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        help.contains(
+            "The report lists at most 32 basis states with their complex amplitudes and\n\
+             probabilities, not measurements.\n"
+        ),
+        "{help}"
+    );
+}

@@ -56,6 +56,14 @@ pub enum Command {
     },
 }
 
+/// The step that rejected a decryption, with the provider's exit status
+/// (`None`: ended by a signal).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rejection {
+    Profile(Option<i32>),
+    Decryption(Option<i32>),
+}
+
 // ---------------------------------------------------------------- parsing
 
 /// Parses the arguments after `secure`; `Err` is the first line of the usage
@@ -112,9 +120,20 @@ pub fn run(command: &Command) -> Result<String, String> {
             private_key,
             input,
             out_dir,
-        } => decrypt(recipient, private_key, input, out_dir),
+        } => decrypt(recipient, private_key, input, out_dir, &mut None),
     };
     result.map_err(|message| format!("error: {message}\n"))
+}
+
+/// `secure decrypt` for a caller that must tell a rejection from a failure.
+pub(crate) fn decrypt_observed(
+    recipient: &OsStr,
+    private_key: &OsStr,
+    input: &OsStr,
+    out_dir: &OsStr,
+    rejection: &mut Option<Rejection>,
+) -> Result<(), String> {
+    decrypt(recipient, private_key, input, out_dir, rejection).map(drop)
 }
 
 /// The recipient certificate file: bounded, regular, and starting with the
@@ -256,13 +275,13 @@ fn open_cms_provider() -> Result<Provider, String> {
 }
 
 /// Runs `asn1parse` on the envelope file and checks the fixed profile.
-/// Returns the length of the encrypted content.
+/// Returns the length of the encrypted content, or the provider's exit status
+/// when the envelope does not match.
 fn verify_profile(
     provider: &Provider,
     envelope: &Path,
     size: u64,
-    rejected: &str,
-) -> Result<u64, String> {
+) -> Result<Result<u64, Option<i32>>, String> {
     let finished = call_any(
         &provider.path,
         &[
@@ -275,10 +294,11 @@ fn verify_profile(
         ],
         "envelope inspection",
     )?;
+    let code = finished.status.code();
     if !finished.status.success() {
-        return Err(rejected.to_owned());
+        return Ok(Err(code));
     }
-    inspect(&finished.stdout, size).ok_or_else(|| rejected.to_owned())
+    Ok(inspect(&finished.stdout, size).ok_or(code))
 }
 
 fn profile_report(note: &str) -> String {
@@ -317,7 +337,8 @@ fn encrypt(recipient: &OsStr, input: &OsStr, out_dir: &OsStr) -> Result<String, 
             "encryption",
         )?;
         let envelope_size = ws.artifact("envelope.der")?;
-        let content = verify_profile(&provider, &envelope, envelope_size, PRODUCED_OFF_PROFILE)?;
+        let content = verify_profile(&provider, &envelope, envelope_size)?
+            .map_err(|_| PRODUCED_OFF_PROFILE.to_owned())?;
         if content != plaintext.size {
             return Err(PRODUCED_OFF_PROFILE.to_owned());
         }
@@ -346,6 +367,7 @@ fn decrypt(
     private_key: &OsStr,
     input: &OsStr,
     out_dir: &OsStr,
+    rejection: &mut Option<Rejection>,
 ) -> Result<String, String> {
     let cert = check_certificate(recipient)?;
     // The private key is handed to the provider only; Rust never reads it.
@@ -382,7 +404,10 @@ fn decrypt(
                     shown(&envelope.path)
                 )
             })?;
-        let content = verify_profile(&provider, &copy, copied, PROFILE_REJECTED)?;
+        let content = verify_profile(&provider, &copy, copied)?.map_err(|code| {
+            *rejection = Some(Rejection::Profile(code));
+            PROFILE_REJECTED.to_owned()
+        })?;
         let staging = ws.precreate(".plaintext.staging")?;
         let finished = call_any(
             &provider.path,
@@ -406,6 +431,7 @@ fn decrypt(
             "decryption",
         )?;
         if !finished.status.success() {
+            *rejection = Some(Rejection::Decryption(finished.status.code()));
             return Err(DECRYPT_FAILED.to_owned());
         }
         private_file(&staging, content)

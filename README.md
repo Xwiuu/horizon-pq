@@ -103,15 +103,19 @@ artifacts are offered.
 | [`proof`](docs/PROOF.md) | Offline evidence bundles bound by SHA-256 and signed with ML-DSA | 3.5.0+ |
 | [`quantum`](docs/QUANTUM.md) | Experimental classical simulation of small circuits (added after v0.1.0: build from `main`) | not needed |
 | [`entropy`](docs/ENTROPY.md) | Experimental descriptive statistics of binary samples (added after v0.1.0: build from `main`) | not needed |
+| [`resilience`](docs/RESILIENCE.md) | Experimental local experiments: expected and observed behaviour of `kem`, `sig`, `secure` and `proof` under controlled changes (added after v0.1.0: build from `main`) | 3.5.0+ (`secure` suite 3.6.0+) |
 
 Full syntax, outputs and exit codes: [docs/USAGE.md](docs/USAGE.md).
 
-The published v0.1.0 binary has the first twelve families. `quantum` and
-`entropy` are on `main` only, separate from the cryptographic commands.
+The published v0.1.0 binary has the first twelve families. `quantum`,
+`entropy` and `resilience` are on `main` only; the first two are separate from
+the cryptographic commands.
 `quantum` is a state-vector simulator for study: not quantum hardware, not
 cryptography and not a source of randomness. `entropy` describes byte and bit
 statistics of a sample: not a randomness test suite, not an entropy-source
-validation and not a security verdict.
+validation and not a security verdict. `resilience` runs a fixed set of
+experiments on throwaway data: not cryptanalysis and not a security
+certification.
 
 ## Architecture
 
@@ -169,9 +173,10 @@ empty entries are ignored), with its libraries, configuration and trust store.
 
 - `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `quantum`, `entropy`,
   `--help` and `--version` need none.
-- `kem`, `sig`, `proof`, `radar probe` and `lab compare` need OpenSSL 3.5.0 or
-  later.
-- `secure` needs OpenSSL 3.6.0 or later.
+- `kem`, `sig`, `proof`, `radar probe`, `lab compare` and the `kem`,
+  `signature` and `proof` suites of `resilience` need OpenSSL 3.5.0 or later.
+- `secure` and the `secure` and `all` suites of `resilience` need OpenSSL
+  3.6.0 or later.
 
 Behaviour was requalified on OpenSSL 4.0.4 (Fedora `openssl-4.0.4-1.fc45`).
 Other versions that pass the minimum are not covered by that qualification. A
@@ -235,16 +240,16 @@ residual risks of each command.
 | Analysis | [Registry](docs/REGISTRY.md), [Discovery](docs/DISCOVERY.md), [Risk](docs/RISK.md), [Migration](docs/MIGRATION.md), [Policy](docs/POLICY.md), [DevSecOps](docs/DEVSECOPS.md) |
 | Cryptographic operations | [KEM](docs/KEM.md), [Signatures](docs/SIGNATURE.md), [Secure data](docs/SECURE_DATA.md), [Proof](docs/PROOF.md) |
 | TLS | [Radar](docs/RADAR.md), [Lab](docs/LAB.md) |
-| Research | [Quantum simulation](docs/QUANTUM.md), [Entropy statistics](docs/ENTROPY.md) |
+| Research | [Quantum simulation](docs/QUANTUM.md), [Entropy statistics](docs/ENTROPY.md), [Resilience laboratory](docs/RESILIENCE.md) |
 | Assurance | [Architecture](docs/ARCHITECTURE.md), [Threat model](docs/THREAT_MODEL.md), [Security qualification](docs/SECURITY_QUALIFICATION.md), [Security policy](SECURITY.md) |
 
 ## Roadmap
 
 A standalone hybrid KEM is **deferred and not implemented**; the hybrid TLS
 group `X25519MLKEM768` appears only in `radar` observations and `lab`
-experiments, where OpenSSL performs it. A first quantum simulator and first
-entropy statistics are on `main`; cryptographic resilience is a planned topic,
-not a commitment. Status by mission: [docs/ROADMAP.md](docs/ROADMAP.md).
+experiments, where OpenSSL performs it. A first quantum simulator, first
+entropy statistics and a first cryptographic resilience laboratory are on
+`main`. Status by mission: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 

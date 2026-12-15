@@ -246,6 +246,15 @@ pub(crate) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
     })
 }
 
+/// The check that rejected a signed bundle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rejection {
+    SignatureLength,
+    Signature,
+    ReportSize,
+    ReportDigest,
+}
+
 // ----------------------------------------------------------------- parsing
 
 pub enum Command {
@@ -655,13 +664,18 @@ fn snapshot(ws: &mut Workspace, bundle: &mut Bundle) -> Result<(), String> {
 
 /// The manifest of a snapshot, with every report's size and digest checked
 /// against it: sizes first, then digests in manifest order.
-fn check_reports(ws: &Workspace, provider: &Provider) -> Result<Manifest, String> {
+fn check_reports(
+    ws: &Workspace,
+    provider: &Provider,
+    rejection: &mut Option<Rejection>,
+) -> Result<Manifest, String> {
     let bytes =
         fs::read(ws.dir.join(MANIFEST)).map_err(|_| "cannot read the manifest copy".to_owned())?;
     let manifest = parse_manifest(&bytes)?;
     for (name, artifact) in REPORTS.iter().zip(&manifest.artifacts) {
         let size = fs::metadata(ws.dir.join(name)).map_or(0, |m| m.len());
         if size != artifact.size {
+            *rejection = Some(Rejection::ReportSize);
             return Err(format!(
                 "{name} size {size} does not match the manifest ({})",
                 artifact.size
@@ -670,6 +684,7 @@ fn check_reports(ws: &Workspace, provider: &Provider) -> Result<Manifest, String
     }
     for (name, artifact) in REPORTS.iter().zip(&manifest.artifacts) {
         if digest(provider, &ws.dir.join(name))? != artifact.sha256 {
+            *rejection = Some(Rejection::ReportDigest);
             return Err(format!("{name} digest does not match the manifest"));
         }
     }
@@ -714,7 +729,7 @@ fn sign(bundle: &OsStr, private_key: &OsStr, out_dir: &OsStr) -> Result<String, 
         .ok_or("private key is not an ML-DSA key")?;
     within(out, |ws| {
         snapshot(ws, &mut bundle_files)?;
-        let manifest = check_reports(ws, &provider)?;
+        let manifest = check_reports(ws, &provider, &mut None)?;
         let manifest_copy = ws.dir.join(MANIFEST);
         let signature = ws.precreate(SIGNATURE)?;
         call(
@@ -774,19 +789,30 @@ fn sign(bundle: &OsStr, private_key: &OsStr, out_dir: &OsStr) -> Result<String, 
 }
 
 fn verify(bundle: &OsStr, public_key: &OsStr) -> Result<String, String> {
+    verify_in(bundle, public_key, &std::env::temp_dir(), &mut None)
+}
+
+/// `proof verify` with the private snapshot created under `parent`, for a
+/// caller that must tell a rejection from a failure.
+pub(crate) fn verify_in(
+    bundle: &OsStr,
+    public_key: &OsStr,
+    parent: &Path,
+    rejection: &mut Option<Rejection>,
+) -> Result<String, String> {
     let mut bundle_files = check_bundle(bundle, true)?;
     let public = public_pem(public_key)?;
     let provider = open_provider()?;
     let set = key_set(&provider, &key_type_args(&public.path, true))?
         .ok_or("public key is not an ML-DSA key")?;
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let snapshot_dir: PathBuf = absolute(std::env::temp_dir().as_os_str())?.join(format!(
+    let snapshot_dir: PathBuf = absolute(parent.as_os_str())?.join(format!(
         "horizon-pq-proof-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     within(snapshot_dir, |ws| {
-        let outcome = verified(ws, &mut bundle_files, &provider, &public, set);
+        let outcome = verified(ws, &mut bundle_files, &provider, &public, set, rejection);
         match outcome {
             Ok(text) if ws.cleanup() => Ok(text),
             Ok(_) => Err("cannot remove the private snapshot".to_owned()),
@@ -801,10 +827,12 @@ fn verified(
     provider: &Provider,
     public: &Input,
     set: crate::signature::Set,
+    rejection: &mut Option<Rejection>,
 ) -> Result<String, String> {
     snapshot(ws, bundle)?;
     let signature_size = fs::metadata(ws.dir.join(SIGNATURE)).map_or(0, |m| m.len());
     if signature_size != set.signature_size() {
+        *rejection = Some(Rejection::SignatureLength);
         return Err(format!(
             "signature is {signature_size} bytes; {} signatures are {} bytes",
             set.name(),
@@ -834,6 +862,7 @@ fn verified(
     match (finished.status.code(), finished.stdout.as_slice()) {
         (Some(0), VERIFIED) => {}
         (Some(1), REFUSED) => {
+            *rejection = Some(Rejection::Signature);
             return Err(
                 "signature verification failed (provider reported a failure; \
                  this may include an internal provider error and alone does not prove tampering)"
@@ -842,7 +871,7 @@ fn verified(
         }
         _ => return Err("provider operation failed: verification".to_owned()),
     }
-    let manifest = check_reports(ws, provider)?;
+    let manifest = check_reports(ws, provider, rejection)?;
     Ok(format!(
         "Outcome: VERIFIED\nManifest format: {FORMAT_VERSION}\n\
          Producer version: {} (declared, not authenticated)\n{}\

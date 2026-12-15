@@ -5,8 +5,8 @@ pre-alpha software with no production-qualified cryptographic protection; do
 not use it to secure data, systems or communications. See the
 [README](../README.md) for an overview and installation.
 
-`quantum` and `entropy` were added after the v0.1.0 release: build from `main`
-to use them.
+`quantum`, `entropy` and `resilience` were added after the v0.1.0 release:
+build from `main` to use them.
 
 ## Command families
 
@@ -98,12 +98,19 @@ to use them.
   synthetic patterns. No randomness certification, no entropy-source
   validation and no security verdict; raw bytes are never printed. See
   [ENTROPY.md](ENTROPY.md).
+- `horizon-pq resilience run --suite kem|signature|secure|proof|all`:
+  experimental local experiments that compare the expected with the observed
+  behaviour of the `kem`, `sig`, `secure` and `proof` operations under fixed,
+  controlled changes to throwaway synthetic data. Not cryptanalysis and not a
+  security certification. See [RESILIENCE.md](RESILIENCE.md).
 
 ## Network and filesystem behaviour
 
 - `kem`, `sig`, `secure` and `proof` run `openssl` subprocesses, are offline, and write only new
   private output directories you name (`sig verify` writes nothing; `proof verify` writes only a private
   temporary snapshot that it removes).
+- `resilience` runs the same subprocesses, is offline and writes only one
+  private temporary directory, which it removes.
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk`,
   `migrate`, `policy`, `ci`, `quantum` and `entropy` are offline. The only other files written are the ephemeral certificates and key of
@@ -212,6 +219,8 @@ Paths, hosts and files in these examples are placeholders.
 ./target/release/horizon-pq entropy analyze sample.bin
 ./target/release/horizon-pq entropy compare --bytes 4096
 ./target/release/horizon-pq entropy --help
+./target/release/horizon-pq resilience run --suite all
+./target/release/horizon-pq resilience --help
 ```
 
 | Invocation | Output | Exit code |
@@ -261,13 +270,16 @@ Paths, hosts and files in these examples are placeholders.
 | `horizon-pq entropy --help` | entropy help on stdout | 0 |
 | `entropy analyze` file missing, a symbolic link, not a regular file, empty or over 16 MiB | error on stderr | 2 |
 | `entropy` open, read, changed-file, random-source, numerical or output failure | error on stderr | 1 |
+| `horizon-pq resilience run --suite SUITE` | report on stdout | 0 (all as expected) or 3 (unexpected observation) |
+| `horizon-pq resilience --help` | resilience help on stdout | 0 |
+| `resilience` provider, timeout, output limit, filesystem, cleanup or failed control | partial report on stdout, error on stderr | 1 |
 | unknown algorithm identifier or `policy` profile | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory cannot be accessed or read | error on stderr | 1 |
 | missing, duplicate or invalid `risk` scenario option | error and usage on stderr | 2 |
 | missing, duplicate or invalid `migrate` or `policy` option, or incomplete HNDL scenario | error and usage on stderr | 2 |
 | any other, missing or additional argument | error and usage on stderr | 2 |
-| stdout cannot be written | nothing (`entropy`: error on stderr) | 1 |
+| stdout cannot be written | nothing (`entropy` and `resilience`: error on stderr) | 1 |
 
 All five `<SCENARIO>` options (`--confidentiality-years`, `--migration-years`,
 `--horizon-years`, `--exposure`, `--usage`) are required and have no
