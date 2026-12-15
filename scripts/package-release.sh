@@ -69,5 +69,7 @@ glibc_max() {
     echo "platform=linux x86_64 (not signed, not a reproducible build)"
 } > "$out/BUILD-INFO.txt"
 
+chmod 0644 "$out/$skill_name" "$out/LICENSE" "$out/RELEASE_NOTES.md" "$out/BUILD-INFO.txt"
 (cd "$out" && sha256sum "$core_name" "$mcp_name" "$skill_name" LICENSE RELEASE_NOTES.md BUILD-INFO.txt > SHA256SUMS)
+chmod 0644 "$out/SHA256SUMS"
 echo "packaged $commit into $out"
