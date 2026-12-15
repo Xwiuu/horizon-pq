@@ -77,10 +77,16 @@ A scenario is `EXPECTED` when the observation equals the expected one, and
 `UNEXPECTED` for any other completed observation, including a different
 rejection mechanism.
 
-Everything else is an **infrastructure failure**, never a rejection: a missing
-or unsupported provider, a spawn failure, a timeout, an output overflow, a
-signal, any other exit status or message, and a filesystem error. The run stops
-at the first one.
+Everything else is an **infrastructure failure**: a missing or unsupported
+provider, a spawn failure, a timeout, an output overflow, a signal, any other
+exit status or message, and a filesystem error seen by HORIZON-PQ, including an
+output directory that cannot be read. The run stops at the first one.
+
+One case cannot be told apart. `asn1parse` also exits with status 1 on an I/O
+or resource error of its own (for example a file it cannot open or no free file
+descriptor), so such a fault at C3 is counted as `REJECTED_BY_PROFILE_CHECK`.
+This is bounded: the C1 control runs the same inspection first and must
+succeed, and C3 does not exercise authenticated decryption in any case.
 
 `REFUSED_BY_PROVIDER` means that the provider refused. It may include an
 internal provider error, and alone it does not prove that anything was tampered
