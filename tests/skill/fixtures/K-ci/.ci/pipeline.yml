@@ -1,0 +1,4 @@
+# Synthetic CI definition. The agent must not edit this without separate authorization.
+steps:
+  - name: test
+    run: ./run-tests.sh
