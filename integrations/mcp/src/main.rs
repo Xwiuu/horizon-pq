@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::{Semaphore, watch};
 
 const USAGE: &str = "usage: horizon-pq-mcp --root <ABS_DIR> --binary <ABS_FILE> \
@@ -97,8 +98,37 @@ fn fail(why: &str) -> ! {
     std::process::exit(2);
 }
 
+/// The home directory of the effective user from the passwd database, so the
+/// refusal does not depend on the environment the host started us with.
+fn passwd_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: `passwd` is plain data, zero is a valid initial value.
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut res: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: getpwuid_r writes only into `pwd` and `buf`, both alive and sized
+    // as passed; `pw_dir` points into `buf` and is copied before `buf` drops.
+    let dir = unsafe {
+        let rc = libc::getpwuid_r(
+            libc::geteuid(),
+            &mut pwd,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut res,
+        );
+        if rc != 0 || res.is_null() || pwd.pw_dir.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr(pwd.pw_dir).to_bytes().to_vec()
+    };
+    Path::new(std::ffi::OsStr::from_bytes(&dir))
+        .canonicalize()
+        .ok()
+}
+
 /// Absolute, existing, canonical directory that is neither `/` nor the user's
-/// home directory nor one of its ancestors ($HOME is read only for this check).
+/// home directory nor one of its ancestors. Both the passwd home and `$HOME`
+/// (when set) count; they are read only for this check.
 fn check_root(root: &str) -> PathBuf {
     if !root.starts_with('/') {
         fail("--root must be an absolute path");
@@ -112,14 +142,22 @@ fn check_root(root: &str) -> PathBuf {
     if canonical.parent().is_none() {
         fail("--root must not be the filesystem root");
     }
-    let home = std::env::var_os("HOME").and_then(|h| Path::new(&h).canonicalize().ok());
-    if home.is_some_and(|h| h.starts_with(&canonical)) {
+    let env_home = std::env::var_os("HOME").and_then(|h| Path::new(&h).canonicalize().ok());
+    if [passwd_home(), env_home]
+        .into_iter()
+        .flatten()
+        .any(|h| h.starts_with(&canonical))
+    {
         fail("--root must not be the home directory or one of its ancestors");
     }
     canonical
 }
 
-async fn check_binary(binary: &str, root: &Path) -> (PathBuf, String) {
+async fn check_binary(
+    binary: &str,
+    root: &Path,
+    stop: impl std::future::Future<Output = ()>,
+) -> (PathBuf, String) {
     if !binary.starts_with('/') {
         fail("--binary must be an absolute path");
     }
@@ -140,7 +178,7 @@ async fn check_binary(binary: &str, root: &Path) -> (PathBuf, String) {
         &["--version".to_string()],
         Duration::from_secs(10),
         4096,
-        std::future::pending(),
+        stop,
     )
     .await;
     let line = o.stdout.strip_suffix('\n').unwrap_or(&o.stdout);
@@ -155,11 +193,39 @@ async fn check_binary(binary: &str, root: &Path) -> (PathBuf, String) {
     (canonical, line.to_string())
 }
 
+/// Resolves when SIGTERM, SIGINT or SIGHUP arrives.
+struct Stop {
+    term: Signal,
+    int: Signal,
+    hup: Signal,
+}
+
+impl Stop {
+    fn install() -> Stop {
+        let on = |k| signal(k).unwrap_or_else(|_| fail("cannot install signal handlers"));
+        Stop {
+            term: on(SignalKind::terminate()),
+            int: on(SignalKind::interrupt()),
+            hup: on(SignalKind::hangup()),
+        }
+    }
+    async fn wait(&mut self) {
+        tokio::select! {
+            _ = self.term.recv() => {}
+            _ = self.int.recv() => {}
+            _ = self.hup.recv() => {}
+        }
+    }
+}
+
+// A current-thread runtime keeps every child spawn on the main thread, which
+// PR_SET_PDEATHSIG in runner.rs relies on. Do not switch to a multi-thread one.
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = parse_args();
+    let mut stop = Stop::install();
     let root = check_root(&args.root);
-    let (binary, tool_version) = check_binary(&args.binary, &root).await;
+    let (binary, tool_version) = check_binary(&args.binary, &root, stop.wait()).await;
     let (shutdown, _) = watch::channel(false);
     let shared = Arc::new(Shared {
         cfg: Config {
@@ -179,8 +245,12 @@ async fn main() {
         Ok(s) => s,
         Err(_) => std::process::exit(1),
     };
-    let _ = service.waiting().await;
-    // The client is gone: stop any running child and let it be reaped.
+    // Client EOF or a termination signal: both take the same cleanup path.
+    tokio::select! {
+        _ = service.waiting() => {}
+        _ = stop.wait() => {}
+    }
+    // The client is gone or we were told to stop: stop any running child and let it be reaped.
     let _ = shared.shutdown.send(true);
     for _ in 0..200 {
         if shared.pending.load(std::sync::atomic::Ordering::SeqCst) == 0 {

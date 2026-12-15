@@ -77,6 +77,15 @@ pub async fn run(
     cap: usize,
     cancel: impl Future<Output = ()>,
 ) -> Outcome {
+    // SAFETY (pre_exec below): only async-signal-safe calls run between fork
+    // and exec (prctl, getppid, _exit); nothing allocates or takes a lock.
+    // PR_SET_PDEATHSIG is tied to the parent *thread* that spawned the child.
+    // main() runs a current-thread runtime, so every spawn happens on the main
+    // thread, which lives as long as the process: when the server dies (even by
+    // SIGKILL) the kernel sends SIGKILL to the direct child. Grandchildren are
+    // not covered. The getppid check closes the race where the parent is
+    // already gone before prctl took effect.
+    let parent = std::process::id() as libc::pid_t;
     let mut cmd = Command::new(binary);
     cmd.args(argv)
         .env_clear()
@@ -87,6 +96,15 @@ pub async fn run(
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
+    unsafe {
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+            if libc::getppid() != parent {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
     let Ok(mut child) = cmd.spawn() else {
         return Outcome::failed(
             "execution_failure",
