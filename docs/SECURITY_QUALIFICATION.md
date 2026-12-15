@@ -268,13 +268,22 @@ binary still verify with the 0.2.0 binary (test
 
 ## Verdicts
 
-The independent reviews of this candidate had not been issued when this section
-was written. The fields below are completed from the release report; nothing
-here claims a pass.
+Independent reviews of the exact candidate (source commit 669ec60, before this
+documentation update) were completed by separate reviewers on 2026-12-15.
 
-- **V0_2_0_PRODUCT_SECURITY_QUALIFICATION:** see release report
-- **V0_2_0_INDEPENDENT_SECURITY_ASSESSMENT:** see release report
-- **V0_2_0_INDEPENDENT_QA:** see release report
+- **V0_2_0_INDEPENDENT_SECURITY_ASSESSMENT: PASS.** No critical, high or medium
+  finding; two low and four informational findings, all accepted: a resilience
+  run killed by a signal leaves its private workspace with throwaway keys
+  (documented); the C3 signal depends on the provider's error wording and was
+  measured on OpenSSL 4.0.4 only; `O_NONBLOCK` is the Linux x86-64 value; `entropy
+  sample` opens `/dev/urandom` without the non-blocking flag (outside the threat
+  model). Not run: fuzzing, sanitizers and third-party scanners (not available
+  or not authorized; the crate has no dependencies).
+- **V0_2_0_INDEPENDENT_QA: PASS.** All 15 command families, the three research
+  modules, the C3 correction, proof compatibility with a bundle signed by the
+  v0.1.0 binary, installation and the documentation checks; 652 tests, 0 failed.
+- **V0_2_0_PRODUCT_SECURITY_QUALIFICATION:** an internal qualification of this
+  candidate for experimental use. It is not a certification.
 - **PRODUCTION_CRYPTOGRAPHIC_QUALIFICATION: NOT_ESTABLISHED.**
 
 This section does not authorize publishing or releasing anything.

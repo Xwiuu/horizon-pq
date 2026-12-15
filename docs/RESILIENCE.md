@@ -93,8 +93,8 @@ prints a bare `Error: offset out of range`. At C3, exit status 1 counts as
 an ASN.1 error-queue line; exit status 1 with no message, any other message, or
 a mixed message is an infrastructure failure (exit status 1, `INCOMPLETE`), not
 an observed rejection. The signal is specific to the qualified provider: a
-provider that words its errors differently makes C3 inconclusive, never falsely
-expected. `secure decrypt` and `secure encrypt` themselves are unchanged. C3
+provider that words its errors differently makes C3 inconclusive (and not expected to
+count as a demonstrated rejection). `secure decrypt` and `secure encrypt` themselves are unchanged. C3
 does not exercise authenticated decryption in any case.
 
 `REFUSED_BY_PROVIDER` means that the provider refused. It may include an
