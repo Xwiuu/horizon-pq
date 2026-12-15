@@ -230,10 +230,14 @@ mkdir -p .agents/skills && cp -R /path/to/horizon-pq/skills/horizon-pq .agents/s
 the frontmatter and layout follow the Agent Skills specification, checked by
 `tests/skill/validate.sh`. *Documented client support*: the install paths above
 come from each client's public documentation. *Actually tested*: only agents
-that the project executed with the acceptance scenarios in `tests/skill`; no
-agent is claimed as tested in this README, and results of qualification runs are
-recorded in the project documentation when available. Passing scenarios is not a
-guarantee of model behaviour.
+that the project executed with the acceptance scenarios in `tests/skill`. In
+December 2026 the skill was exercised in real, non-interactive runs on synthetic
+fixtures with Claude Code 2.1.347, codex-cli 0.175.0 and opencode 1.19.0 (the
+last only in the project's QA runs). Cursor is documented-only and untested.
+Passing scenarios is evidence for those runs only, not a guarantee of model
+behaviour: results varied between repeated runs, and natural-language
+activation depends on the model, so naming the skill in the prompt is the
+reliable way to invoke it.
 
 **Example prompts**
 
