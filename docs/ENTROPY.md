@@ -185,7 +185,7 @@ cryptographic unpredictability.
 
 Raw samples and file contents are never printed, and nothing is written to
 disk. Aggregate statistics are **still information about the input**: for a
-short or structured file, the histogram and run lengths can reveal much of it,
+short or structured file, the histogram and run lengths can reveal much of it (for a one-byte input, all of it),
 and the report shows the file path. Use synthetic or explicitly non-sensitive
 data. Memory is not securely erased.
 

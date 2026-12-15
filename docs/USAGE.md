@@ -91,7 +91,7 @@ to use them.
   creates no bundle. See [PROOF.md](PROOF.md).
 - `horizon-pq quantum simulate|bell`: experimental classical state-vector
   simulation of circuits with 1 to 20 qubits and at most 100 gates; it prints
-  computed probabilities. Not quantum hardware, not cryptography and not a
+  computed amplitudes and probabilities. Not quantum hardware, not cryptography and not a
   source of randomness. See [QUANTUM.md](QUANTUM.md).
 - `horizon-pq entropy sample|analyze|compare`: experimental descriptive
   statistics of 1 byte to 16 MiB from `/dev/urandom`, one local file or fixed
