@@ -88,3 +88,47 @@ fn sec01_sigkill_kills_the_direct_child() {
     signal(r.grand, libc::SIGKILL);
     assert!(alive, "child {} survived SIGKILL of the server", r.child);
 }
+
+/// S20-RR1-01: a signal must stop a server that is still waiting for the
+/// client's `initialize`; no child exists yet.
+fn before_handshake(sig: i32, name: &str) {
+    let t = Tmp::new();
+    let root = t.dir("root");
+    make_project(&root);
+    let mut server = Server::start(&Opts::new(&root, &core_bin()));
+    // Let the server reach the handshake wait; send no input at all.
+    std::thread::sleep(Duration::from_millis(700));
+    signal(server.pid(), sig);
+    let st = server
+        .wait_exit(Duration::from_secs(3))
+        .unwrap_or_else(|| panic!("server ignored {name} before the handshake"));
+    assert!(st.success(), "{name}: exit must be clean, got {st:?}");
+}
+
+#[test]
+fn rr1_01_sigterm_before_the_handshake_exits_cleanly() {
+    before_handshake(libc::SIGTERM, "SIGTERM");
+}
+
+#[test]
+fn rr1_01_sigint_before_the_handshake_exits_cleanly() {
+    before_handshake(libc::SIGINT, "SIGINT");
+}
+
+#[test]
+fn rr1_01_sighup_before_the_handshake_exits_cleanly() {
+    before_handshake(libc::SIGHUP, "SIGHUP");
+}
+
+#[test]
+fn rr1_01_eof_before_initialize_still_exits_1() {
+    let t = Tmp::new();
+    let root = t.dir("root");
+    make_project(&root);
+    let mut server = Server::start(&Opts::new(&root, &core_bin()));
+    server.close_stdin();
+    let st = server
+        .wait_exit(Duration::from_secs(5))
+        .expect("server did not exit on EOF before initialize");
+    assert_eq!(st.code(), Some(1), "got {st:?}");
+}
