@@ -176,10 +176,12 @@ cryptographic unpredictability.
   regular file, an empty file and a file over 16 MiB. It then opens the file,
   requires the same device and inode as checked, and fails if the number of
   bytes read differs from the initial size.
+- The file is opened with `O_NONBLOCK` (the x86-64 Linux value; no effect on
+  regular files), so a FIFO that replaced it between the check and the open is
+  rejected with exit status 1 instead of blocking the command.
 - The parent directories are trusted. There is **no** race-free confinement
-  and no snapshot: a file replaced by a FIFO between the check and the open can
-  block the command, and a concurrent change that keeps the size goes
-  unnoticed. The file is only read.
+  and no snapshot: a concurrent change that keeps the size goes unnoticed. The
+  file is only read.
 
 ## Privacy
 

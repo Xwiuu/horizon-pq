@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
 <title id="t">HORIZON-PQ architecture</title>
-<desc id="d">One binary with three command groups. Offline analysis reads local files. Provider-backed and network commands call the OpenSSL executable found on PATH. Separate experimental research commands, quantum and entropy, simulate circuits and describe sample statistics.</desc>
+<desc id="d">One binary with three command groups. Offline analysis reads local files. Provider-backed and network commands call the OpenSSL executable found on PATH. The experimental resilience command runs fixed experiments on the cryptographic operations. Separate experimental research commands, quantum and entropy, simulate circuits and describe sample statistics.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#22d3ee"/></marker></defs>
 <rect width="960" height="540" fill="#0a1628"/>
 <rect x="280" y="24" width="400" height="62" rx="8" fill="#000000" stroke="#22d3ee" stroke-width="1.5"/>
@@ -22,8 +22,9 @@
 <text x="480" y="176" font-size="17" fill="#22d3ee" text-anchor="middle" font-weight="bold">Cryptographic operations</text>
 <text x="480" y="214" font-size="17" fill="#ffffff" text-anchor="middle">kem · sig</text>
 <text x="480" y="238" font-size="17" fill="#ffffff" text-anchor="middle">secure · proof</text>
-<text x="480" y="278" font-size="14" fill="#cbd5e1" text-anchor="middle">Offline; new 0700</text>
-<text x="480" y="298" font-size="14" fill="#cbd5e1" text-anchor="middle">output directories</text>
+<text x="480" y="262" font-size="14" fill="#ffffff" text-anchor="middle">resilience (experiments)</text>
+<text x="480" y="286" font-size="14" fill="#cbd5e1" text-anchor="middle">Offline; new 0700</text>
+<text x="480" y="304" font-size="14" fill="#cbd5e1" text-anchor="middle">output directories</text>
 <rect x="650" y="144" width="280" height="170" rx="8" fill="#0f2038" stroke="#22d3ee" stroke-width="1.5"/>
 <text x="790" y="176" font-size="17" fill="#22d3ee" text-anchor="middle" font-weight="bold">TLS observation</text>
 <text x="790" y="214" font-size="17" fill="#ffffff" text-anchor="middle">radar · lab</text>
