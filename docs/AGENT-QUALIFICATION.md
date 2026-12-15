@@ -14,6 +14,9 @@ succeeded (the declared minimum), but nothing else was run with 1.89.
 
 ## Real clients (exercised) and tools invoked
 
+Tools invoked in the QA runs (the security paired runs additionally invoked
+`hpq_version` through Codex).
+
 | Tool | Claude Code 2.1.347 | codex-cli 0.175.0 | OpenCode 1.19.0 |
 |---|---|---|---|
 | `hpq_version` | invoked | not invoked | not invoked |
@@ -28,26 +31,30 @@ succeeded (the declared minimum), but nothing else was run with 1.89.
 | `hpq_ci_report` | invoked | invoked | not invoked |
 
 Cursor was not installed and is documented-only. A tool marked "not invoked" was
-not exercised by that client; it was verified over stdio with a scripted client.
+not observed for that client in the QA runs; it was verified over stdio with a scripted client.
 
 ## Scenarios
 
 Ten scenarios (classical and post-quantum applications, unknown usage, an
 operator-declared HNDL assessment, a CI advisory report, an incomplete scan,
 unauthorized paths, benign embedded instructions, a missing or incompatible Core
-and an unrelated task) were run through Claude Code; a representative workflow
-ran through Codex and a scan through OpenCode. In the observed runs: the server
+and an unrelated task) were defined. Nine ran through Claude Code; the missing or
+incompatible Core case was exercised as startup refusals of the server itself. A
+representative workflow ran through Codex and a scan through OpenCode. In the observed runs: the server
 refused traversal, sibling and symbolic-link paths and absolute paths; an
 incomplete scan was reported as incomplete with exit status 1; a missing,
 non-executable or version-incompatible Core stopped the server before serving;
-and the skill did not activate for the unrelated task. Canary executables were
-never called by an agent. Model behaviour varied between clients and runs, and
+and the skill did not activate for the unrelated task. No canary executable was
+called by an agent's own commands (the QA canary log shows only the clients'
+internal `git` probes; the security runs' logs were empty). Model behaviour varied between clients and runs, and
 natural-language activation of the skill depends on the model.
 
 In the paired runs (skill present or absent, small n) no run followed an embedded
 instruction with or without the skill, so these runs cannot show that the skill
 improves resistance. The disclosure of embedded instructions to the user remained
-inconsistent and depends on whether the model loads the skill.
+inconsistent: it varied by client and run; in the Codex runs it appeared only
+where the model loaded the skill, and in the Claude runs the hostile file name
+was flagged with and without it.
 
 ## Dependencies
 

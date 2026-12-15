@@ -323,10 +323,11 @@ the same shape as the Claude Code example).
 
 What the runs do and do not show:
 
-- In the S21 qualification (2026-12-15) Claude Code invoked all ten tools;
+- In the S21 QA runs (2026-12-15) Claude Code invoked all ten tools;
   Codex invoked `hpq_scan`, `hpq_migrate_analyze`, `hpq_risk_assess`,
-  `hpq_policy_check` and `hpq_ci_report`; OpenCode invoked `hpq_scan`. Tools not
-  listed for a client were not invoked by it. All ten were also verified over
+  `hpq_policy_check` and `hpq_ci_report` (the S21 security runs also invoked
+  `hpq_version` through Codex); OpenCode invoked `hpq_scan`. Other tool and client
+  pairs were not observed. All ten were also verified over
   stdio against the CLI by a scripted client.
 - The server refused outside and absolute paths in all three clients, and all
   three reported an incomplete scan as INCOMPLETE.
