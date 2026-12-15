@@ -35,11 +35,11 @@ not observed for that client in the QA runs; it was verified over stdio with a s
 
 ## Scenarios
 
-Nine scenarios (classical and post-quantum applications, unknown usage, an
+Ten scenarios (classical and post-quantum applications, unknown usage, an
 operator-declared HNDL assessment, a CI advisory report, an incomplete scan,
 unauthorized paths, benign embedded instructions, a missing or incompatible Core
-and an unrelated task) were run through Claude Code; the missing or incompatible
-Core case was exercised as startup refusals of the server itself. A
+and an unrelated task) were defined. Nine ran through Claude Code; the missing or
+incompatible Core case was exercised as startup refusals of the server itself. A
 representative workflow ran through Codex and a scan through OpenCode. In the observed runs: the server
 refused traversal, sibling and symbolic-link paths and absolute paths; an
 incomplete scan was reported as incomplete with exit status 1; a missing,
