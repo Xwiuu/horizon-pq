@@ -1,0 +1,37 @@
+HORIZON-PQ policy analysis (directory)
+Mode: offline read-only static text scan with an advisory internal policy
+Scan status: COMPLETE
+Files scanned: 1
+Entries skipped: 0 (hidden 0, symbolic link 0, excluded directory 0, unsupported extension 0, special file 0, oversized 0)
+Errors: 0
+Findings: 2
+Policy: pq-transition
+Usage: unknown (operator-declared, shared by all findings)
+Evidence: textual-match (unconfirmed)
+
+Findings by policy outcome:
+  PERMITTED           0
+  RESTRICTED          0
+  DENIED              0
+  CONTEXT_REQUIRED    2
+  INCOMPATIBLE_USAGE  0
+
+Findings:
+  OUTCOME             RULE  ALGORITHM    COVERAGE    LOCATION
+  CONTEXT_REQUIRED    G2    RSA          none        sample.rs:1
+  CONTEXT_REQUIRED    G2    RSA          none        sample.rs:2
+
+Notes:
+  Findings are textual matches only, not confirmed cryptographic use, and
+  provider availability was not checked. One shared usage was applied to every
+  finding; each outcome holds only if the match reflects real use in that
+  context. Zero findings is not compliance or security, and no system-wide
+  claim is made.
+
+Limitations:
+  Advisory only: no enforcement, no compliance claim, no certification or
+  security approval. Nothing is evaluated beyond the algorithm identifier and
+  the declared usage. Standalone hybrid KEM is not implemented (HPQ-S09
+  deferred); TLS hybrid observations (radar) do not imply it. HORIZON-PQ
+  provides no production-qualified cryptographic protection.
+  Details: docs/POLICY.md

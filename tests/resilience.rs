@@ -568,6 +568,64 @@ fn an_inspection_that_crashes_is_not_a_profile_rejection() {
     }
 }
 
+/// What a real OpenSSL 4.0.4 `asn1parse` prints for a truncated envelope.
+const ASN1_PARSE_ERROR: &str = "00937239F37F0000:error:0680009B:asn1 encoding routines:\
+                                ASN1_get_object:too long:crypto/asn1/asn1_lib.c:95:";
+
+/// A provider whose C3 inspection prints `lines` to stderr and exits `code`.
+fn failing_inspection(lines: &[&str], code: u8) -> TempDir {
+    let prints: String = lines
+        .iter()
+        .map(|line| format!("printf '%s\\n' \"{line}\" >&2; "))
+        .collect();
+    intercept("asn1parse*/C3.out/*", &format!("{prints}exit {code}"))
+}
+
+#[test]
+fn an_exit_1_inspection_without_a_parse_error_is_not_a_profile_rejection() {
+    let open = "Can't open x for reading, Permission denied";
+    let system = "0033B1E3797F0000:error:8000000D:system library:BIO_new_file:Permission denied:crypto/bio/bss_file.c:73:";
+    let bio = "0033B1E3797F0000:error:10080002:BIO routines:file_read:system lib:crypto/bio/bss_file.c:157:";
+    let cases: [&[&str]; 7] = [
+        &[],
+        &["Error: offset out of range"],
+        &[open, system],
+        &[bio],
+        &[ASN1_PARSE_ERROR, system],
+        &["Error: offset out of range", ASN1_PARSE_ERROR],
+        &["something asn1 encoding routines: unrelated"],
+    ];
+    for lines in cases {
+        assert_incomplete(
+            &run("secure", Some(&failing_inspection(lines, 1))),
+            "secure",
+            &[SECURE],
+            &[],
+            2,
+            "C3: envelope does not match the required CMS profile",
+        );
+    }
+}
+
+#[test]
+fn a_demonstrated_parse_error_is_a_profile_rejection() {
+    let provider = failing_inspection(&[ASN1_PARSE_ERROR], 1);
+    assert_expected(&run("secure", Some(&provider)), "secure", &[SECURE]);
+}
+
+#[test]
+fn a_parse_error_message_with_another_exit_status_is_not_a_profile_rejection() {
+    let provider = failing_inspection(&[ASN1_PARSE_ERROR], 2);
+    assert_incomplete(
+        &run("secure", Some(&provider)),
+        "secure",
+        &[SECURE],
+        &[],
+        2,
+        "C3: envelope does not match the required CMS profile",
+    );
+}
+
 #[test]
 fn a_digest_failure_stops_the_proof_suite() {
     let provider = intercept("dgst*/P2.snapshot/*", "exit 1");

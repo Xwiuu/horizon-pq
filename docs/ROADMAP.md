@@ -26,7 +26,17 @@ security property.
 | S12 | Migration Proof Engine | Implemented |
 | S13 | DevSecOps Integration | Implemented |
 | S14 | Security Qualification | Implemented |
-| S15 | Public Release | v0.1.0 experimental preview prepared; publication status is shown on the releases page |
-| S16 | Quantum Simulation Lab | Implemented (experimental), after v0.1.0; not part of that release |
-| S17 | Entropy Research | Implemented (experimental), after v0.1.0; not part of that release |
-| S18 | Cryptographic Resilience | Implemented (experimental), after v0.1.0; not part of that release |
+| S15 | Public Release | v0.1.0 experimental preview published as a GitHub pre-release |
+| S16 | Quantum Simulation Lab | Implemented (experimental), new in v0.2.0 |
+| S17 | Entropy Research | Implemented (experimental), new in v0.2.0 |
+| S18 | Cryptographic Resilience | Implemented (experimental), new in v0.2.0 |
+
+## Summary
+
+Of the 19 missions (S00 to S18), **18 are completed** in a limited,
+experimental form (S00 to S08 and S10 to S18) and **1 is deferred and not
+implemented**: S09, the standalone hybrid KEM. It is not claimed as present in
+any release: the hybrid TLS group `X25519MLKEM768` appears only in `radar`
+observations and `lab` experiments, where OpenSSL performs it. Version 0.2.0
+(the research edition) adds S16, S17 and S18 to what v0.1.0 contained; see
+[releases/v0.2.0.md](releases/v0.2.0.md).

@@ -706,8 +706,15 @@ fn decrypt(lab: &Lab, id: &str, cert: &Path, key: &Path, envelope: &Path) -> Res
         return Ok(Seen::Accepted);
     };
     let seen = match rejection {
-        // 0: the structure differs; 1: the provider could not parse it.
-        Some(secure::Rejection::Profile(Some(0 | 1))) => Seen::RejectedByProfile,
+        // Exit 0: the structure differs. Exit 1 counts only with a parse error
+        // on stderr: it also means an I/O or resource failure of the provider.
+        Some(secure::Rejection::Profile {
+            status: Some(0), ..
+        })
+        | Some(secure::Rejection::Profile {
+            status: Some(1),
+            parse_error: true,
+        }) => Seen::RejectedByProfile,
         // openssl-cms(1): 4 is "error decrypting or verifying the message".
         Some(secure::Rejection::Decryption(Some(4))) => Seen::RefusedByProvider,
         _ => return Err(reason(message)),

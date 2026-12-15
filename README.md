@@ -6,7 +6,7 @@
 
 **Post-Quantum Security Engineering Toolkit**
 
-![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-0a1628)
+![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-0a1628)
 ![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-0a1628)
 ![Language Rust](https://img.shields.io/badge/language-Rust-0a1628)
 ![Platform Linux x86-64](https://img.shields.io/badge/platform-Linux%20x86--64-0a1628)
@@ -101,15 +101,15 @@ artifacts are offered.
 | [`sig`](docs/SIGNATURE.md) | ML-DSA-44/65/87 key generation, signing, verification | 3.5.0+ |
 | [`secure`](docs/SECURE_DATA.md) | File encryption to one ML-KEM-768 recipient certificate as one fixed CMS profile | 3.6.0+ |
 | [`proof`](docs/PROOF.md) | Offline evidence bundles bound by SHA-256 and signed with ML-DSA | 3.5.0+ |
-| [`quantum`](docs/QUANTUM.md) | Experimental classical simulation of small circuits (added after v0.1.0: build from `main`) | not needed |
-| [`entropy`](docs/ENTROPY.md) | Experimental descriptive statistics of binary samples (added after v0.1.0: build from `main`) | not needed |
-| [`resilience`](docs/RESILIENCE.md) | Experimental local experiments: expected and observed behaviour of `kem`, `sig`, `secure` and `proof` under controlled changes (added after v0.1.0: build from `main`) | 3.5.0+ (`secure` suite 3.6.0+) |
+| [`quantum`](docs/QUANTUM.md) | Experimental classical simulation of small circuits (new in v0.2.0) | not needed |
+| [`entropy`](docs/ENTROPY.md) | Experimental descriptive statistics of binary samples (new in v0.2.0) | not needed |
+| [`resilience`](docs/RESILIENCE.md) | Experimental local experiments: expected and observed behaviour of `kem`, `sig`, `secure` and `proof` under controlled changes (new in v0.2.0) | 3.5.0+ (`secure` suite 3.6.0+) |
 
 Full syntax, outputs and exit codes: [docs/USAGE.md](docs/USAGE.md).
 
-The published v0.1.0 binary has the first twelve families. `quantum`,
-`entropy` and `resilience` are on `main` only; the first two are separate from
-the cryptographic commands.
+Version 0.2.0 (the research edition) adds `quantum`, `entropy` and
+`resilience` to the first twelve families; the v0.1.0 binary has only those
+twelve. The first two are separate from the cryptographic commands.
 `quantum` is a state-vector simulator for study: not quantum hardware, not
 cryptography and not a source of randomness. `entropy` describes byte and bit
 statistics of a sample: not a randomness test suite, not an entropy-source
@@ -129,7 +129,7 @@ OpenSSL. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Terminal demo
 
-Output of the qualified 0.1.0 binary on the two-line synthetic file from the
+Output of the 0.2.0 build on the two-line synthetic file from the
 quickstart. Trimmed lines are marked with `…`.
 
 ```text
@@ -185,11 +185,12 @@ provider you run.
 
 ## Qualification summary
 
-- 554 tests (`cargo test --locked`) and eight mandatory build, lint, test and
-  documentation gates on the 0.1.0 baseline.
-- An internal security qualification with no critical, high or medium finding.
-  The security audit and acceptance ran on OpenSSL 4.0.3; behaviour was
-  requalified on 4.0.4, and the audit was not repeated there.
+- 652 tests (`cargo test --locked`) and eight mandatory build, lint, test and
+  documentation gates on the 0.2.0 candidate.
+- An internal security qualification of 0.1.0 with no critical, high or medium
+  finding. That audit ran on OpenSSL 4.0.3 and did **not** cover `quantum`,
+  `entropy`, `resilience` or the changes since 0.1.0; the 0.2.0 assessment is a
+  separate section of the qualification document.
 - Verified on Linux x86-64 only.
 
 This is not a third-party audit, a certification or a production
@@ -236,7 +237,7 @@ residual risks of each command.
 
 | Topic | Documents |
 |---|---|
-| Using the tool | [Command reference](docs/USAGE.md), [release notes v0.1.0](docs/releases/v0.1.0.md) |
+| Using the tool | [Command reference](docs/USAGE.md), release notes [v0.2.0](docs/releases/v0.2.0.md) and [v0.1.0](docs/releases/v0.1.0.md) |
 | Analysis | [Registry](docs/REGISTRY.md), [Discovery](docs/DISCOVERY.md), [Risk](docs/RISK.md), [Migration](docs/MIGRATION.md), [Policy](docs/POLICY.md), [DevSecOps](docs/DEVSECOPS.md) |
 | Cryptographic operations | [KEM](docs/KEM.md), [Signatures](docs/SIGNATURE.md), [Secure data](docs/SECURE_DATA.md), [Proof](docs/PROOF.md) |
 | TLS | [Radar](docs/RADAR.md), [Lab](docs/LAB.md) |
@@ -248,8 +249,10 @@ residual risks of each command.
 A standalone hybrid KEM is **deferred and not implemented**; the hybrid TLS
 group `X25519MLKEM768` appears only in `radar` observations and `lab`
 experiments, where OpenSSL performs it. A first quantum simulator, first
-entropy statistics and a first cryptographic resilience laboratory are on
-`main`. Status by mission: [docs/ROADMAP.md](docs/ROADMAP.md).
+entropy statistics and a first cryptographic resilience laboratory are part of
+v0.2.0. Eighteen of the nineteen missions are completed in a limited,
+experimental form; the deferred one is the standalone hybrid KEM. Status by
+mission: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 

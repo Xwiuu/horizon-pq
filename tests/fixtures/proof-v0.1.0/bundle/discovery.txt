@@ -1,0 +1,25 @@
+HORIZON-PQ discovery report
+Mode: offline read-only static text scan
+Status: COMPLETE
+Files scanned: 1
+Entries skipped: 0 (hidden 0, symbolic link 0, excluded directory 0, unsupported extension 0, special file 0, oversized 0)
+Errors: 0
+Findings: 2
+
+Findings by quantum class:
+  quantum-vulnerable   2
+  quantum-margin       0
+  post-quantum-design  0
+
+Findings:
+  ALGORITHM    QUANTUM              EVIDENCE       LOCATION
+  RSA          quantum-vulnerable   textual-match  sample.rs:1
+  RSA          quantum-vulnerable   textual-match  sample.rs:2
+
+Limitations:
+  Findings are textual matches of registry identifiers in allowlisted
+  source files. They do not prove that an algorithm is used, executed,
+  correctly configured, exploitable or vulnerable. Quantum classes
+  describe the algorithm, not the scanned application. Aliases, library
+  APIs, other file types and excluded entries are not inspected.
+  Details: docs/DISCOVERY.md

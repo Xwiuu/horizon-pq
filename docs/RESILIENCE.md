@@ -6,7 +6,7 @@ input of an existing HORIZON-PQ operation and compare the **expected** with the
 their use of the OpenSSL provider. It is **not cryptanalysis**, not a test of
 the algorithms' security and not a security certification.
 
-It is on `main` only: the published v0.1.0 binary does not have this command.
+It is new in v0.2.0: the v0.1.0 binary does not have this command.
 
 ```text
 horizon-pq resilience --help
@@ -69,7 +69,7 @@ encrypted content, a 2-byte header and the 16-byte tag.
 | `IMPLICIT_REJECTION` | decapsulation completed and the secret differs; ML-KEM does not report an error for a modified ciphertext or another key |
 | `REFUSED_BY_PROVIDER` | ML-DSA: exit status 1 with `Signature Verification Failure`; CMS: `cms -decrypt` exit status 4 |
 | `REJECTED_BY_LENGTH_CHECK` | HORIZON-PQ refused the length; the provider operation did not run |
-| `REJECTED_BY_PROFILE_CHECK` | the envelope did not match the fixed profile (including an `asn1parse` parse error, exit status 1); authenticated decryption was **not** exercised |
+| `REJECTED_BY_PROFILE_CHECK` | the envelope did not match the fixed profile (`asn1parse` ran and the structure differs, or `asn1parse` exited with status 1 and printed only ASN.1 parse errors, see below); authenticated decryption was **not** exercised |
 | `REJECTED_BY_DIGEST_CHECK` | a report did not match the digest in the signed manifest |
 | `UNEXPECTED_ARTIFACT` | a recognized rejection left a file in the output directory, such as plaintext |
 
@@ -82,11 +82,20 @@ provider, a spawn failure, a timeout, an output overflow, a signal, any other
 exit status or message, and a filesystem error seen by HORIZON-PQ, including an
 output directory that cannot be read. The run stops at the first one.
 
-One case cannot be told apart. `asn1parse` also exits with status 1 on an I/O
-or resource error of its own (for example a file it cannot open or no free file
-descriptor), so such a fault at C3 is counted as `REJECTED_BY_PROFILE_CHECK`.
-This is bounded: the C1 control runs the same inspection first and must
-succeed, and C3 does not exercise authenticated decryption in any case.
+`asn1parse` exits with status 1 both for malformed DER and for an I/O or
+resource error of its own (a file it cannot open or read, no free descriptor),
+so the status alone proves nothing. Measured with OpenSSL 4.0.4, stderr tells
+them apart: for a truncated or malformed envelope it consists only of
+error-queue lines of the `asn1 encoding routines` library; an I/O error prints
+`Can't open ...` or `system library` / `BIO routines` lines, and an empty file
+prints a bare `Error: offset out of range`. At C3, exit status 1 counts as
+`REJECTED_BY_PROFILE_CHECK` only when stderr is non-empty and every line is such
+an ASN.1 error-queue line; exit status 1 with no message, any other message, or
+a mixed message is an infrastructure failure (exit status 1, `INCOMPLETE`), not
+an observed rejection. The signal is specific to the qualified provider: a
+provider that words its errors differently makes C3 inconclusive (and not expected to
+count as a demonstrated rejection). `secure decrypt` and `secure encrypt` themselves are unchanged. C3
+does not exercise authenticated decryption in any case.
 
 `REFUSED_BY_PROVIDER` means that the provider refused. It may include an
 internal provider error, and alone it does not prove that anything was tampered
@@ -112,8 +121,16 @@ goes to stderr. If the provider cannot be opened, only the error is printed.
 - 18 scenarios and a fixed sequence of provider calls, at most 200.
 - Each provider call: the existing 10-second deadline and 262144-byte output
   limit.
-- A 120-second run deadline, checked before each operation; an operation already
-  started can overrun it.
+- A 120-second run deadline, checked only **before** each engine operation or
+  laboratory provider call. An operation that has already started is not
+  interrupted at 120 seconds: it ends when its own provider calls end, each
+  bounded by 10 seconds. The longest operation makes 7 provider calls (the
+  provider version check plus six for `secure encrypt` and `secure decrypt`;
+  `proof sign` also makes 7), so a run can last at most 120 + 7 x 10 = 190
+  seconds plus scheduling overhead before it stops with a deadline error. The
+  120 seconds is therefore a limit on starting work, not a hard cap on the run's
+  duration. (Counted from the provider-call log of `--suite all`; the longest
+  groups are the 7-call encryption, decryption and signing operations.)
 - Report at most 8192 bytes.
 
 ## Workspace
