@@ -69,6 +69,7 @@ Usage: horizon-pq [--help | --version]
        horizon-pq ci --help
        horizon-pq ci gate <DIRECTORY> --policy <PROFILE> --usage <USAGE> --mode <MODE> [--fail-on <OUTCOME>]...
        horizon-pq quantum <COMMAND>
+       horizon-pq entropy <COMMAND>
 
 Commands:
   registry   Query the built-in cryptographic algorithm registry
@@ -84,6 +85,7 @@ Commands:
   proof      Create, sign and verify offline migration evidence bundles through OpenSSL
   ci         Gate a pipeline on policy outcomes through exit statuses
   quantum    Simulate small quantum circuits classically (experimental)
+  entropy    Observe statistics of binary samples (experimental, no certification)
 
 Options:
   --help     Print help and exit

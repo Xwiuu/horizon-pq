@@ -47,6 +47,9 @@ offline, starts no subprocess and writes no file.
 Since HPQ-S16, on `main` after the v0.1.0 release, `quantum` (see
 [QUANTUM.md](QUANTUM.md)) simulates small circuits in memory from its
 arguments alone.
+Since HPQ-S17, also after v0.1.0, `entropy` (see [ENTROPY.md](ENTROPY.md))
+reads one operator-named file or `/dev/urandom` and prints aggregate
+statistics; it starts no subprocess and writes no file.
 HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security assumptions
@@ -370,6 +373,26 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   that anything is secure or insecure.
 - Results are floating-point approximations, tested on small reference cases
   only; they are not a proof of correctness for every circuit.
+
+### Residual risks of `entropy`
+
+- **Mistaken for certification**: the statistics are descriptive. A uniform,
+  fully predictable sequence reaches the maximum values, so no value shows
+  that data or a source is unpredictable, and none may authorize keys.
+- **Disclosure through aggregates**: the histogram, counts and run lengths
+  reveal information about the input; for short or structured files, much of
+  it. The report also shows the file path. Use synthetic or non-sensitive
+  data.
+- The final path component is checked and not followed, and the opened file
+  must be the one checked; parent directories are trusted. This is not
+  race-free: a file swapped for a FIFO between check and open can block the
+  command, and concurrent modification that keeps the size is not detected.
+- The sample stays in process memory only as a 64 KiB read buffer and
+  counters, but it is not securely erased (nor are operating-system caches).
+- `/dev/urandom` is the kernel CSPRNG, trusted as part of the host; its output
+  is not raw physical entropy.
+- Work is bounded at 16 MiB per source; repeated or concurrent invocations are
+  not limited.
 
 ## Security non-goals
 

@@ -2,6 +2,9 @@
 
 ## Current architecture (0.1.0)
 
+This section describes `main`. The published v0.1.0 binary does not include
+`quantum` or `entropy`, which were added after it.
+
 HORIZON-PQ is a **single Cargo package** (`horizon-pq`) that builds a single
 binary (`horizon-pq`):
 
@@ -30,6 +33,8 @@ src/radar.rs        TLS probe: validation, provider runner, parser (unit tests)
 src/lab.rs          TLS experiments: relay, processes, report (unit tests)
 src/quantum.rs      classical state-vector simulator: parsing, gates, report
                     (unit tests; no process, file or network use)
+src/entropy.rs      descriptive statistics of binary samples: parsing, bounded
+                    reads, report (unit tests; no process or network use)
 tests/cli.rs        integration tests for help, version and registry
 tests/ci.rs         integration tests for ci (synthetic fixtures)
 tests/discovery.rs  integration tests for scan (synthetic fixtures)
@@ -43,9 +48,10 @@ tests/proof.rs      integration tests for proof (real provider, fake provider)
 tests/radar.rs      integration tests for radar (loopback lab, fake provider)
 tests/lab.rs        integration tests for lab (real and fake provider)
 tests/quantum.rs    integration tests for quantum (analytic and dense reference)
+tests/entropy.rs    integration tests for entropy (hand-derived values)
 ```
 
-The program is fourteen source files: `main.rs` declares all the other modules
+The program is fifteen source files: `main.rs` declares all the other modules
 and dispatches the commands; `lab.rs` and `kem.rs` reuse the provider functions
 of `radar.rs`; `signature.rs` and `secure.rs` reuse the helpers of `kem.rs`
 (see below for `proof.rs`); `discovery.rs` and `risk.rs` each
@@ -59,7 +65,8 @@ provider, workspace and input helpers of `kem.rs`, the key checks of
 `signature.rs` and the bounded copy helpers of `secure.rs`. `radar.rs` uses only the
 escaping function of `main.rs`; its component names are registry
 identifiers, which a unit test checks. `quantum.rs` also uses only that
-escaping function, and no other module uses `quantum.rs`.
+escaping function, and no other module uses `quantum.rs`. The same holds for
+`entropy.rs`.
 
 `src/main.rs` reads its arguments with `std::env::args_os()`, so arguments
 that are not valid UTF-8 are rejected instead of causing a panic. It handles
@@ -68,9 +75,9 @@ the `scan` command (`<DIRECTORY>`, `--help`), the `risk` command
 (`assess`, `scan`, `--help`, and the scenario options), the `migrate` command
 (`assess`, `analyze`, `--help`, `--usage` and the HNDL options), the `policy`
 command, the `radar` command (`probe`, `--help`) and the `lab`, `kem`, `sig`,
-`secure`, `proof`, `ci` and `quantum` commands, whose arguments are parsed in
-`lab.rs`, `kem.rs`, `signature.rs`, `secure.rs`, `proof.rs`, `ci.rs` and
-`quantum.rs`. It renders registry
+`secure`, `proof`, `ci`, `quantum` and `entropy` commands, whose arguments are parsed in
+`lab.rs`, `kem.rs`, `signature.rs`, `secure.rs`, `proof.rs`, `ci.rs`,
+`quantum.rs` and `entropy.rs`. It renders registry
 entries, discovery reports and assessments as text, escapes every displayed
 path and every echoed argument from its raw bytes (in the root, `registry`,
 `scan`, `risk`, `radar` and `lab` diagnostics alike), writes results to stdout and errors to
@@ -234,8 +241,9 @@ There are no libraries, configuration files or persistent state. The only
 files written are the artifacts of `kem`, `sig`, `secure` and `proof` (new private directories
 the user names; `sig verify` writes none; `proof verify` writes only a private
 temporary snapshot that it removes) and the temporary laboratory
-certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy`, `ci` and `quantum` are offline
-and start no subprocess; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
+certificates and key of `lab compare`, removed before it returns. `registry`, `scan`, `risk`, `migrate`, `policy`, `ci`, `quantum` and `entropy` are offline
+and start no subprocess; `entropy` reads only the file it is given or
+`/dev/urandom`; `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` only read files and
 directories below the directory they are given. The operations of `kem`, `sig`,
 `secure` and `proof`, `radar probe` and `lab compare` run the provider as a
 subprocess through the bounded runner of `radar.rs`, which drains its output on
@@ -260,10 +268,12 @@ separate concerns, for example:
   in `src/secure.rs` since HPQ-S10; nothing else.)
 - **Research**: experimental simulation and entropy studies. (A first
   classical state-vector simulator exists in `src/quantum.rs` since HPQ-S16,
-  see [QUANTUM.md](QUANTUM.md); nothing else.)
+  see [QUANTUM.md](QUANTUM.md), and descriptive statistics of binary samples
+  in `src/entropy.rs` since HPQ-S17, see [ENTROPY.md](ENTROPY.md); nothing
+  else.)
 
-Apart from the textual discovery, HNDL indicator and cryptographic operations
-above, these boundaries are conceptual. No code, module or crate exists for
+Apart from the textual discovery, HNDL indicator, cryptographic operations and
+research modules above, these boundaries are conceptual. No code, module or crate exists for
 them, and none will be created until a mission approves it. The package will be
 split into further modules or crates only when an approved requirement needs
 it.
