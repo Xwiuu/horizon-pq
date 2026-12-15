@@ -15,6 +15,7 @@ any other standard or program, and it makes no compliance claims.
 
 | Version | Supported |
 |---|---|
+| 0.3.x (pre-alpha) | Best effort only |
 | 0.2.x (pre-alpha) | Best effort only |
 | 0.1.x (pre-alpha) | Best effort only |
 

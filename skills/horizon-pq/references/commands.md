@@ -1,4 +1,4 @@
-# HORIZON-PQ commands (v0.2.0)
+# HORIZON-PQ commands (Core 0.2.0 or later)
 
 Every example below is executed by the repository's validation script against
 synthetic fixtures. Paths such as `project`, `pq`, `clean`, `ambiguous`,
@@ -15,7 +15,7 @@ specific command.
 ## Check the tool
 
 ```console
-$ horizon-pq --version  # expect: horizon-pq 0.2.0
+$ horizon-pq --version  # expect: horizon-pq 0.
 ```
 
 `horizon-pq --help` and `horizon-pq <family> --help` print the authoritative

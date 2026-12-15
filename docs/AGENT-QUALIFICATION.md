@@ -1,5 +1,11 @@
 # Agent integration qualification (HPQ-S21)
 
+> **Historical record of S21.** It was gathered on the Core 0.2.0 and the MCP
+> adapter 0.1.0 (commit `e7f7222`), before the v0.3.0 release preparation
+> (HPQ-S22). The release changes the Core to 0.3.0 and the adapter to 0.2.0 and
+> admits Core 0.2.x and 0.3.x; those versions were not re-run through the
+> clients below. See [releases/v0.3.0.md](releases/v0.3.0.md).
+
 Evidence for the Core 0.2.0, the Agent Skill and the MCP adapter 0.1.0 at commit
 `e7f7222`, gathered on 2026-12-15 with synthetic fixtures only. It describes what
 was observed in those runs; it is not a guarantee of model behaviour, a
@@ -14,12 +20,12 @@ succeeded (the declared minimum), but nothing else was run with 1.89.
 
 ## Real clients (exercised) and tools invoked
 
-Tools invoked in the QA runs (the security paired runs additionally invoked
-`hpq_version` through Codex).
+Tools invoked across the QA and the security runs. Codex invoked five tools in
+the QA runs and `hpq_version` in the security paired runs: six in all.
 
 | Tool | Claude Code 2.1.347 | codex-cli 0.175.0 | OpenCode 1.19.0 |
 |---|---|---|---|
-| `hpq_version` | invoked | not invoked | not invoked |
+| `hpq_version` | invoked | invoked (security runs) | not invoked |
 | `hpq_registry_list` | invoked | not invoked | not invoked |
 | `hpq_registry_show` | invoked | not invoked | not invoked |
 | `hpq_scan` | invoked | invoked | invoked |
@@ -31,7 +37,7 @@ Tools invoked in the QA runs (the security paired runs additionally invoked
 | `hpq_ci_report` | invoked | invoked | not invoked |
 
 Cursor was not installed and is documented-only. A tool marked "not invoked" was
-not observed for that client in the QA runs; it was verified over stdio with a scripted client.
+not observed for that client in the QA or security runs; it was verified over stdio with a scripted client.
 
 ## Scenarios
 

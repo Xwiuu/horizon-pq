@@ -1,6 +1,6 @@
 # Threat Model
 
-This is the threat model for HORIZON-PQ `0.2.0`. It covers the engineering
+This is the threat model for HORIZON-PQ `0.3.0`. It covers the engineering
 foundation, the cryptographic registry, the textual discovery scanner
 (HPQ-S02), the HNDL assessment (HPQ-S03), the TLS 1.3 negotiation
 inspector (HPQ-S04) and the local TLS experiment laboratory (HPQ-S05), and will be revised when an approved mission changes
@@ -8,7 +8,7 @@ what the software does.
 
 ## Scope
 
-Version `0.2.0` is a command-line program that prints help or version text,
+Version `0.3.0` is a command-line program that prints help or version text,
 informational metadata from a built-in, read-only cryptographic algorithm
 registry (see [REGISTRY.md](REGISTRY.md)), a discovery report produced by
 `scan` (see [DISCOVERY.md](DISCOVERY.md)) and HNDL planning indicators
@@ -424,7 +424,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security non-goals
 
-For version `0.2.0`, HORIZON-PQ does not aim to:
+For version `0.3.0`, HORIZON-PQ does not aim to:
 
 - Provide production-qualified confidentiality, integrity or authenticity for
   any data. (`secure` delegates CMS encryption to OpenSSL; it does not

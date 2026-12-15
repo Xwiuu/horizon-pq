@@ -6,7 +6,7 @@
 
 **Post-Quantum Security Engineering Toolkit**
 
-![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-0a1628)
+![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-0a1628)
 ![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-0a1628)
 ![Language Rust](https://img.shields.io/badge/language-Rust-0a1628)
 ![Platform Linux x86-64](https://img.shields.io/badge/platform-Linux%20x86--64-0a1628)
@@ -79,7 +79,8 @@ HPQ="$PREFIX/bin/horizon-pq"
 "$HPQ" --version
 ```
 
-A prebuilt Linux x86-64 binary, when a release provides one, is dynamically
+A prebuilt Linux x86-64 binary, when a release provides one (see the
+[v0.3.0 notes](docs/releases/v0.3.0.md) for the assets of that release), is dynamically
 linked and requires glibc 2.39 or later. Check it against the published
 `SHA256SUMS`. A checksum published next to a file detects accidental
 corruption; it does not authenticate the origin of the file, and no signed
@@ -186,7 +187,9 @@ provider you run.
 ## Qualification summary
 
 - 652 tests (`cargo test --locked`) and eight mandatory build, lint, test and
-  documentation gates on the 0.2.0 candidate.
+  documentation gates on the 0.2.0 candidate. Version 0.3.0 adds one Core test
+  (a proof-compatibility check, 653 in all) and no command; see the
+  [v0.3.0 notes](docs/releases/v0.3.0.md).
 - An internal security qualification of 0.1.0 with no critical, high or medium
   finding. That audit ran on OpenSSL 4.0.3 and did **not** cover `quantum`,
   `entropy`, `resilience` or the changes since 0.1.0; the 0.2.0 assessment is a
@@ -212,7 +215,7 @@ that teaches a coding agent to run the read-only `scan`, `risk`, `migrate`,
 findings against the code, and report with their limits. It adds no
 functionality to the binary, installs nothing and gives no security guarantee.
 
-Requires HORIZON-PQ 0.2.0 or later on `PATH`, installed as described in
+Requires HORIZON-PQ 0.2.0 or later (0.3.0 is the current release) on `PATH`, installed as described in
 [Installation](#installation). The skill never installs it.
 
 **Install** by copying or symlinking the directory (project-level or personal):
@@ -256,8 +259,8 @@ has its own dependencies (the official Rust SDK); the Core stays dependency-free
 See [docs/MCP.md](docs/MCP.md) for build, startup, schemas, limits and trust
 assumptions. Claude Code 2.1.347, codex-cli 0.175.0 and OpenCode 1.19.0 were exercised on
 2026-12-15 with synthetic fixtures (exact configurations in that document).
-Claude Code invoked all ten tools, Codex at least five and OpenCode one; Cursor is
-untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
+Claude Code invoked all ten tools, Codex six (across the QA and security runs) and
+OpenCode one; Cursor is documented-only and untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
 untrusted parties.
 
 **Limitations.** Skill instructions are not a sandbox: a model can ignore or
@@ -299,7 +302,7 @@ residual risks of each command.
 
 | Topic | Documents |
 |---|---|
-| Using the tool | [Command reference](docs/USAGE.md), release notes [v0.2.0](docs/releases/v0.2.0.md) and [v0.1.0](docs/releases/v0.1.0.md) |
+| Using the tool | [Command reference](docs/USAGE.md), release notes [v0.3.0](docs/releases/v0.3.0.md), [v0.2.0](docs/releases/v0.2.0.md) and [v0.1.0](docs/releases/v0.1.0.md) |
 | Analysis | [Registry](docs/REGISTRY.md), [Discovery](docs/DISCOVERY.md), [Risk](docs/RISK.md), [Migration](docs/MIGRATION.md), [Policy](docs/POLICY.md), [DevSecOps](docs/DEVSECOPS.md) |
 | Cryptographic operations | [KEM](docs/KEM.md), [Signatures](docs/SIGNATURE.md), [Secure data](docs/SECURE_DATA.md), [Proof](docs/PROOF.md) |
 | TLS | [Radar](docs/RADAR.md), [Lab](docs/LAB.md) |

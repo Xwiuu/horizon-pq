@@ -23,7 +23,7 @@ agent host (MCP client) --stdio JSON-RPC--> horizon-pq-mcp --argv, no shell--> h
 ```
 
 - `integrations/mcp/` is a separate Cargo package (binary `horizon-pq-mcp`,
-  version 0.1.0 of the adapter) with its own `Cargo.toml`, an empty
+  version 0.2.0 of the adapter) with its own `Cargo.toml`, an empty
   `[workspace]` table and its own committed `Cargo.lock`. The Core `Cargo.toml`,
   `Cargo.lock` and sources are untouched and the Core keeps zero dependencies.
 - The official Rust SDK (`rmcp`) does **all** protocol handling: JSON-RPC
@@ -74,7 +74,7 @@ horizon-pq-mcp --help | --version
 | Flag | Meaning |
 |---|---|
 | `--root` | Workspace root: absolute, existing directory, canonicalized at startup. Refused: `/`, the user's home directory and any ancestor of it (best effort: the passwd home of the effective user and `$HOME` are read only for this check; if neither is available the check cannot refuse). |
-| `--binary` | Trusted Core executable (the server supports Core 0.2.x only; the skill's CLI workflow accepts 0.2.0 or later): absolute, regular, executable (symbolic links are resolved). At startup the server runs `<binary> --version` and requires exactly `horizon-pq 0.2.<patch>`; anything else refuses to start. It is never searched for in `PATH` or the project. |
+| `--binary` | Trusted Core executable (the server admits the Core families 0.2.x and 0.3.x only, tested with 0.2.0 and 0.3.0; the skill's CLI workflow accepts 0.2.0 or later): absolute, regular, executable (symbolic links are resolved). At startup the server runs `<binary> --version` and requires exactly `horizon-pq 0.2.<patch>` or `horizon-pq 0.3.<patch>` (patch: one to nine ASCII digits, one trailing newline allowed); anything else refuses to start. It is never searched for in `PATH` or the project. |
 | `--timeout-secs` | Deadline for one Core run, default 60. |
 | `--max-output-bytes` | Cap per stream (stdout and stderr), default 1048576. |
 
@@ -135,7 +135,7 @@ JSON:
 
 | Field | Meaning |
 |---|---|
-| `tool_version` | Version line captured at startup (`horizon-pq 0.2.x`). |
+| `tool_version` | Version line captured at startup (`horizon-pq 0.2.x` or `horizon-pq 0.3.x`). |
 | `exit_code` | Core exit status, or `null` when there was none. |
 | `execution_status` | See below. |
 | `stdout`, `stderr` | Core output, verbatim (lossy UTF-8), capped. |
@@ -326,7 +326,7 @@ What the runs do and do not show:
 - In the S21 QA runs (2026-12-15) Claude Code invoked all ten tools;
   Codex invoked `hpq_scan`, `hpq_migrate_analyze`, `hpq_risk_assess`,
   `hpq_policy_check` and `hpq_ci_report` (the S21 security runs also invoked
-  `hpq_version` through Codex); OpenCode invoked `hpq_scan`. Other tool and client
+  `hpq_version` through Codex, so six tools in all); OpenCode invoked `hpq_scan`. Other tool and client
   pairs were not observed. All ten were also verified over
   stdio against the CLI by a scripted client.
 - The server refused outside and absolute paths in all three clients, and all
@@ -364,7 +364,7 @@ result of an incomplete scan (the result is abbreviated):
 - Linux only: the child setup uses `prctl(PR_SET_PDEATHSIG)`, so the adapter
   does not compile on other platforms (reviewed in the libc sources, not built).
 - Only three clients were exercised (Claude Code for all ten tools, Codex for
-  five, OpenCode for one); the SDK also negotiates revisions that only a scripted client
+  six across the QA and security runs, OpenCode for one); the SDK also negotiates revisions that only a scripted client
   exercised. SIGKILL of the server is covered for the direct child only.
 - Dependencies come from crates.io and are checked only by the lock plus a
   point-in-time OSV query.
