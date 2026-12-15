@@ -256,7 +256,7 @@ has its own dependencies (the official Rust SDK); the Core stays dependency-free
 See [docs/MCP.md](docs/MCP.md) for build, startup, schemas, limits and trust
 assumptions. Claude Code 2.1.347, codex-cli 0.175.0 and OpenCode 1.19.0 were exercised on
 2026-12-15 with synthetic fixtures (exact configurations in that document).
-Claude Code invoked all ten tools, Codex five and OpenCode one; Cursor is
+Claude Code invoked all ten tools, Codex at least five and OpenCode one; Cursor is
 untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
 untrusted parties.
 
