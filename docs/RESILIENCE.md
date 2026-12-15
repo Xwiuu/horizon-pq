@@ -121,8 +121,16 @@ goes to stderr. If the provider cannot be opened, only the error is printed.
 - 18 scenarios and a fixed sequence of provider calls, at most 200.
 - Each provider call: the existing 10-second deadline and 262144-byte output
   limit.
-- A 120-second run deadline, checked before each operation; an operation already
-  started can overrun it.
+- A 120-second run deadline, checked only **before** each engine operation or
+  laboratory provider call. An operation that has already started is not
+  interrupted at 120 seconds: it ends when its own provider calls end, each
+  bounded by 10 seconds. The longest operation makes 7 provider calls (the
+  provider version check plus six for `secure encrypt` and `secure decrypt`;
+  `proof sign` also makes 7), so a run can last at most 120 + 7 x 10 = 190
+  seconds plus scheduling overhead before it stops with a deadline error. The
+  120 seconds is therefore a limit on starting work, not a hard cap on the run's
+  duration. (Counted from the provider-call log of `--suite all`; the longest
+  groups are the 7-call encryption, decryption and signing operations.)
 - Report at most 8192 bytes.
 
 ## Workspace

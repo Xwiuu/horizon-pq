@@ -412,8 +412,11 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
   leaves it behind, and deletion is not secure erasure.
 - The `openssl` executable on `PATH`, its configuration, the host and `TMPDIR`
   are trusted. A provider that lies can produce any observation.
-- The run is bounded (18 scenarios, per-call and run deadlines); concurrent
-  invocations are not limited.
+- The run is bounded (18 scenarios, a 10-second limit per provider call and a
+  120-second limit on starting new work); an operation already started can run
+  past 120 seconds, so the worst case is about 190 seconds (7 provider calls of
+  at most 10 seconds each after the last check). Concurrent invocations are not
+  limited.
 
 ## Security non-goals
 
