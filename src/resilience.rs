@@ -12,7 +12,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -396,19 +396,25 @@ fn setup<T>(suite: &str, result: Result<T, String>) -> Result<T, String> {
     result.map_err(|message| format!("{suite} setup: {message}"))
 }
 
-/// Whether an operation left anything in `directory`.
-fn left(directory: &Path) -> bool {
-    fs::read_dir(directory).is_ok_and(|mut entries| entries.next().is_some())
+/// Whether an operation left anything in `directory`. Only a directory that
+/// does not exist is known to be empty without reading it.
+fn left(directory: &Path) -> Result<bool, String> {
+    let failed = |_| format!("cannot read the output directory '{}'", shown(directory));
+    match fs::read_dir(directory) {
+        Ok(mut entries) => Ok(entries.next().transpose().map_err(failed)?.is_some()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(failed(error)),
+    }
 }
 
 /// The observation of a recognized rejection, which must leave no file in the
 /// output directory.
-fn rejected(out: &Path, seen: Seen) -> Seen {
-    if left(out) {
+fn rejected(out: &Path, seen: Seen) -> Result<Seen, String> {
+    Ok(if left(out)? {
         Seen::UnexpectedArtifact
     } else {
         seen
-    }
+    })
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -499,7 +505,7 @@ fn decapsulate(
         Err(message) => {
             let message = reason(message);
             if message == wrong_ciphertext_size(kem::Set::Kem768, size) {
-                Ok(rejected(&out, Seen::RejectedByLength))
+                rejected(&out, Seen::RejectedByLength)
             } else {
                 Err(message)
             }
@@ -706,7 +712,7 @@ fn decrypt(lab: &Lab, id: &str, cert: &Path, key: &Path, envelope: &Path) -> Res
         Some(secure::Rejection::Decryption(Some(4))) => Seen::RefusedByProvider,
         _ => return Err(reason(message)),
     };
-    Ok(rejected(&out, seen))
+    rejected(&out, seen)
 }
 
 // ------------------------------------------------------------------ proof
@@ -812,7 +818,7 @@ fn verify_bundle(lab: &Lab, id: &str, bundle: &Path, public: &Path) -> Result<Se
         Some(proof::Rejection::ReportDigest) => Seen::RejectedByDigest,
         None => return Err(reason(message)),
     };
-    Ok(rejected(&snapshots, seen))
+    rejected(&snapshots, seen)
 }
 
 // -------------------------------------------------------------- execution
@@ -925,7 +931,7 @@ mod tests {
         let mut lab = Lab::new(root.clone(), provider, Instant::now());
         let groups: Vec<&'static Group> = GROUPS.iter().collect();
         let result = lab.experiments(&groups);
-        let untouched = !left(&root);
+        let untouched = left(&root) == Ok(false);
         let _ = fs::remove_dir_all(&root);
         assert_eq!(
             result,
