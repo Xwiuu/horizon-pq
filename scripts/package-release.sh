@@ -28,12 +28,34 @@ skill_name=horizon-pq-skill-v$SKILL_VERSION.zip
 grep -qx "version = \"$CORE_VERSION\"" Cargo.toml || { echo "Cargo.toml is not $CORE_VERSION" >&2; exit 1; }
 grep -qx "version = \"$MCP_VERSION\"" integrations/mcp/Cargo.toml || { echo "adapter is not $MCP_VERSION" >&2; exit 1; }
 
+# Keep build-host paths out of the executables. A pre-set RUSTFLAGS would be
+# silently replaced or merged, so refuse it instead of hiding a surprise.
+if [ -n "${RUSTFLAGS:-}" ] || [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+    echo "refusing: RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS is already set" >&2
+    exit 1
+fi
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+sysroot=$(rustc --print sysroot)
+export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$sysroot=/rustc-sysroot --remap-path-prefix=$repo=/src --remap-path-prefix=$work=/build"
+
 CARGO_TARGET_DIR="$work/core-target" cargo build --locked --release
 (cd integrations/mcp && CARGO_TARGET_DIR="$work/mcp-target" cargo build --locked --release)
 install -m 0755 "$work/core-target/release/horizon-pq" "$out/$core_name"
 install -m 0755 "$work/mcp-target/release/horizon-pq-mcp" "$out/$mcp_name"
 [ "$("$out/$core_name" --version)" = "horizon-pq $CORE_VERSION" ] || { echo "core --version mismatch" >&2; exit 1; }
 [ "$("$out/$mcp_name" --version)" = "horizon-pq-mcp $MCP_VERSION" ] || { echo "adapter --version mismatch" >&2; exit 1; }
+
+# Self-check: no build-host path may remain in either executable.
+user=$(id -un)
+for bin in "$out/$core_name" "$out/$mcp_name"; do
+    for needle in "$HOME" "$repo" "$work" "$cargo_home" "$sysroot" "/home/$user"; do
+        [ -n "$needle" ] && [ "$needle" != / ] || continue
+        if grep -a -q -F -- "$needle" "$bin"; then
+            echo "path self-check failed: $needle found in $(basename "$bin")" >&2
+            exit 1
+        fi
+    done
+done
 
 # Skill: only SKILL.md and references/*, sorted, fixed timestamps, no extra attributes.
 mkdir "$work/zip"
@@ -64,6 +86,7 @@ glibc_max() {
     echo "build=cargo build --locked --release (core at the repository root, adapter in integrations/mcp, separate target directories)"
     echo "glibc-required-core=$(glibc_max "$out/$core_name") (maximum symbol version referenced)"
     echo "glibc-required-mcp=$(glibc_max "$out/$mcp_name") (maximum symbol version referenced)"
+    echo "path-remap=cargo-home,source,build dirs remapped; self-check passed"
     echo "build-date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "host=$(uname -srm); $(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}")"
     echo "platform=linux x86_64 (not signed, not a reproducible build)"
