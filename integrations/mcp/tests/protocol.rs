@@ -269,3 +269,31 @@ fn ac13_arguments_that_are_not_objects_are_tool_errors_or_protocol_errors() {
     assert_eq!(status(&r["result"]), "completed");
     s.assert_stdout_clean();
 }
+
+#[test]
+fn ac1_stateless_2026_07_28_requests() {
+    let (_t, root) = project();
+    let mut s = Server::start(&Opts::new(&root, &core_bin()));
+    // initialize under 2026-07-28 falls back to the newest revision with a handshake
+    let r = s.initialize_with("2026-07-28");
+    assert_eq!(r["result"]["protocolVersion"], "2025-11-25", "{r}");
+    // the stateless revision carries its lifecycle in per-request _meta
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let d = s.request("server/discover", json!({"_meta": meta}));
+    let v = d["result"]["supportedVersions"].as_array().unwrap().clone();
+    assert!(
+        v.contains(&json!("2026-07-28")) && v.contains(&json!("2025-11-25")),
+        "{d}"
+    );
+    let l = s.request("tools/list", json!({"_meta": meta}));
+    assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 10);
+    let c = s.request(
+        "tools/call",
+        json!({"_meta": meta, "name":"hpq_version","arguments":{}}),
+    );
+    assert_eq!(status(&c["result"]), "completed");
+    s.assert_stdout_clean();
+}

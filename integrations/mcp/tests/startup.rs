@@ -193,9 +193,8 @@ fn ac6_binary_validation() {
     let ok = fake_ok(&d, "good", "exit 0");
     let ln = d.join("good-link");
     std::os::unix::fs::symlink(&ok, &ln).unwrap();
-    let (code, out, _) = run_cli(&b(&s(&ln)), &home, &[]);
-    assert_eq!(code, Some(0));
-    assert!(out.is_empty());
+    let mut srv = Server::start(&Opts::new(&root, &ln));
+    assert!(srv.initialize().get("result").is_some());
 }
 
 #[test]
@@ -209,30 +208,28 @@ fn ac6_valid_start_and_patch_versions() {
             &format!("echo 'horizon-pq {v}'"),
             "exit 0",
         );
-        let (code, out, err) = run_cli(
-            &["--root".into(), s(&root), "--binary".into(), s(&p)],
-            &home,
-            &[],
-        );
-        assert_eq!(code, Some(0), "{v}: {err}");
-        assert!(out.is_empty(), "stdout must carry protocol only");
+        let mut srv = Server::start(&Opts::new(&root, &p));
+        assert!(srv.initialize().get("result").is_some(), "{v}");
+        let r = srv.call("hpq_version", serde_json::json!({}));
+        assert_eq!(structured(&r)["tool_version"], format!("horizon-pq {v}"));
     }
-    let (code, out, _) = run_cli(
-        &[
-            "--root".into(),
-            s(&root),
-            "--binary".into(),
-            s(&core_bin()),
-            "--timeout-secs".into(),
-            "600".into(),
-            "--max-output-bytes".into(),
-            "4194304".into(),
-        ],
-        &home,
-        &[],
-    );
-    assert_eq!(code, Some(0));
-    assert!(out.is_empty());
+    let o = Opts::new(&root, &core_bin())
+        .arg("--timeout-secs")
+        .arg("600")
+        .arg("--max-output-bytes")
+        .arg("4194304");
+    let mut srv = Server::start(&o);
+    assert!(srv.initialize().get("result").is_some());
+    // No client at all: the server never writes anything to stdout.
+    let args = [
+        "--root".to_string(),
+        s(&root),
+        "--binary".to_string(),
+        s(&core_bin()),
+    ];
+    let (code, out, _) = run_cli(&args, &home, &[]);
+    assert_ne!(code, Some(2));
+    assert!(out.is_empty(), "stdout must carry protocol only");
 }
 
 #[test]

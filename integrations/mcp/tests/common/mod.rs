@@ -37,14 +37,13 @@ pub fn core_bin() -> PathBuf {
         Some(v) => PathBuf::from(v),
         None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/release/horizon-pq"),
     };
-    let p = p.canonicalize().unwrap_or_else(|_| {
+    p.canonicalize().unwrap_or_else(|_| {
         panic!(
             "the real Core binary is missing: run `cargo build --locked --release` at the \
              repository root or set HPQ_CORE_BIN to an absolute path ({})",
             p.display()
         )
-    });
-    p
+    })
 }
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -493,10 +492,11 @@ pub fn proc_exists(pid: u32) -> bool {
 pub fn read_pid(path: &Path, timeout: Duration) -> u32 {
     let end = Instant::now() + timeout;
     loop {
-        if let Ok(s) = std::fs::read_to_string(path) {
-            if let Ok(p) = s.trim().parse::<u32>() {
-                return p;
-            }
+        if let Some(p) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+        {
+            return p;
         }
         assert!(
             Instant::now() < end,
@@ -520,14 +520,27 @@ pub fn wait_until(timeout: Duration, mut f: impl FnMut() -> bool) -> bool {
     }
 }
 
+/// Socket file descriptors of `pid` that are not anonymous AF_UNIX socket
+/// pairs. tokio's signal driver (needed to reap children) creates one such
+/// pair as its self-pipe; any network, packet or path-named socket is flagged.
 pub fn socket_fds(pid: u32) -> Vec<String> {
+    let unix = std::fs::read_to_string(format!("/proc/{pid}/net/unix")).unwrap_or_default();
+    let anonymous = |inode: &str| {
+        unix.lines().skip(1).any(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            f.len() == 7 && f[6] == inode
+        })
+    };
     let mut v = vec![];
     if let Ok(rd) = std::fs::read_dir(format!("/proc/{pid}/fd")) {
         for e in rd.flatten() {
             if let Ok(t) = std::fs::read_link(e.path()) {
                 let s = t.display().to_string();
-                if s.starts_with("socket:") {
-                    v.push(s);
+                if let Some(inode) = s.strip_prefix("socket:[").and_then(|x| x.strip_suffix(']')) {
+                    // 7 columns = no path; a path-named unix socket has 8
+                    if !anonymous(inode) {
+                        v.push(s);
+                    }
                 }
             }
         }

@@ -1,3 +1,192 @@
-fn main() {
+//! horizon-pq-mcp: a local STDIO MCP server exposing ten read-only HORIZON-PQ
+//! commands. The workspace root and the Core binary are fixed at startup.
+
+mod paths;
+mod runner;
+mod server;
+mod tools;
+
+use rmcp::ServiceExt;
+use rmcp::transport::async_rw::AsyncRwTransport;
+use server::{Config, Hpq, Shared};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
+use tokio::sync::{Semaphore, watch};
+
+const USAGE: &str = "usage: horizon-pq-mcp --root <ABS_DIR> --binary <ABS_FILE> \
+[--timeout-secs <1-600>] [--max-output-bytes <1024-4194304>]\n       horizon-pq-mcp --help | --version\n";
+const MAX_MESSAGE_BYTES: usize = 256 * 1024;
+
+struct Args {
+    root: String,
+    binary: String,
+    timeout: u64,
+    max_output: usize,
+}
+
+fn usage_error(why: &str) -> ! {
+    eprintln!("horizon-pq-mcp: {why}");
+    eprint!("{USAGE}");
     std::process::exit(2);
+}
+
+fn parse_args() -> Args {
+    let argv: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| {
+            a.into_string()
+                .unwrap_or_else(|_| usage_error("arguments must be valid UTF-8"))
+        })
+        .collect();
+    let (mut root, mut binary, mut timeout, mut max_output) = (None, None, None, None);
+    let mut it = argv.into_iter();
+    while let Some(flag) = it.next() {
+        match flag.as_str() {
+            "--help" => {
+                print!("{USAGE}");
+                std::process::exit(0);
+            }
+            "--version" => {
+                println!("horizon-pq-mcp {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "--root" | "--binary" | "--timeout-secs" | "--max-output-bytes" => {
+                let Some(v) = it.next() else {
+                    usage_error("missing value for a flag")
+                };
+                let slot = match flag.as_str() {
+                    "--root" => &mut root,
+                    "--binary" => &mut binary,
+                    "--timeout-secs" => &mut timeout,
+                    _ => &mut max_output,
+                };
+                if slot.replace(v).is_some() {
+                    usage_error("duplicate flag");
+                }
+            }
+            _ => usage_error("unknown argument"),
+        }
+    }
+    let num = |v: Option<String>, lo: u64, hi: u64, default: u64, what: &str| -> u64 {
+        match v {
+            None => default,
+            Some(s) => match s.parse::<u64>() {
+                Ok(n) if (lo..=hi).contains(&n) => n,
+                _ => usage_error(what),
+            },
+        }
+    };
+    Args {
+        root: root.unwrap_or_else(|| usage_error("--root is required")),
+        binary: binary.unwrap_or_else(|| usage_error("--binary is required")),
+        timeout: num(timeout, 1, 600, 60, "--timeout-secs must be 1 to 600"),
+        max_output: num(
+            max_output,
+            1024,
+            4_194_304,
+            1_048_576,
+            "--max-output-bytes must be 1024 to 4194304",
+        ) as usize,
+    }
+}
+
+fn fail(why: &str) -> ! {
+    eprintln!("horizon-pq-mcp: {why}");
+    std::process::exit(2);
+}
+
+/// Absolute, existing, canonical directory that is neither `/` nor the user's
+/// home directory nor one of its ancestors ($HOME is read only for this check).
+fn check_root(root: &str) -> PathBuf {
+    if !root.starts_with('/') {
+        fail("--root must be an absolute path");
+    }
+    let canonical = Path::new(root)
+        .canonicalize()
+        .unwrap_or_else(|_| fail("--root does not exist"));
+    if !canonical.is_dir() {
+        fail("--root is not a directory");
+    }
+    if canonical.parent().is_none() {
+        fail("--root must not be the filesystem root");
+    }
+    let home = std::env::var_os("HOME").and_then(|h| Path::new(&h).canonicalize().ok());
+    if home.is_some_and(|h| h.starts_with(&canonical)) {
+        fail("--root must not be the home directory or one of its ancestors");
+    }
+    canonical
+}
+
+async fn check_binary(binary: &str, root: &Path) -> (PathBuf, String) {
+    if !binary.starts_with('/') {
+        fail("--binary must be an absolute path");
+    }
+    let canonical = Path::new(binary)
+        .canonicalize()
+        .unwrap_or_else(|_| fail("--binary does not exist"));
+    let executable = std::fs::metadata(&canonical)
+        .map(|m| {
+            m.is_file() && std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0
+        })
+        .unwrap_or(false);
+    if !executable {
+        fail("--binary is not an executable regular file");
+    }
+    let o = runner::run(
+        &canonical,
+        root,
+        &["--version".to_string()],
+        Duration::from_secs(10),
+        4096,
+        std::future::pending(),
+    )
+    .await;
+    let line = o.stdout.strip_suffix('\n').unwrap_or(&o.stdout);
+    let patch = line.strip_prefix("horizon-pq 0.2.").unwrap_or("");
+    let ok = o.status == "completed"
+        && !patch.is_empty()
+        && patch.len() <= 9
+        && patch.bytes().all(|b| b.is_ascii_digit());
+    if !ok {
+        fail("--binary is not HORIZON-PQ 0.2.x");
+    }
+    (canonical, line.to_string())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let args = parse_args();
+    let root = check_root(&args.root);
+    let (binary, tool_version) = check_binary(&args.binary, &root).await;
+    let (shutdown, _) = watch::channel(false);
+    let shared = Arc::new(Shared {
+        cfg: Config {
+            root,
+            binary,
+            tool_version,
+            timeout: Duration::from_secs(args.timeout),
+            max_output: args.max_output,
+        },
+        slot: Semaphore::new(1),
+        pending: AtomicUsize::new(0),
+        shutdown,
+    });
+    let (read, write) = rmcp::transport::stdio_pipes();
+    let transport = AsyncRwTransport::new(read, write).with_max_line_length(MAX_MESSAGE_BYTES);
+    let service = match Hpq(shared.clone()).serve(transport).await {
+        Ok(s) => s,
+        Err(_) => std::process::exit(1),
+    };
+    let _ = service.waiting().await;
+    // The client is gone: stop any running child and let it be reaped.
+    let _ = shared.shutdown.send(true);
+    for _ in 0..200 {
+        if shared.pending.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::process::exit(0);
 }
