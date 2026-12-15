@@ -57,10 +57,14 @@ pub enum Command {
 }
 
 /// The step that rejected a decryption, with the provider's exit status
-/// (`None`: ended by a signal).
+/// (`None`: ended by a signal). `parse_error` is true only when the provider's
+/// stderr consisted solely of ASN.1 parse errors (see `is_parse_error`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rejection {
-    Profile(Option<i32>),
+    Profile {
+        status: Option<i32>,
+        parse_error: bool,
+    },
     Decryption(Option<i32>),
 }
 
@@ -275,13 +279,13 @@ fn open_cms_provider() -> Result<Provider, String> {
 }
 
 /// Runs `asn1parse` on the envelope file and checks the fixed profile.
-/// Returns the length of the encrypted content, or the provider's exit status
+/// Returns the length of the encrypted content, or how the provider ended
 /// when the envelope does not match.
 fn verify_profile(
     provider: &Provider,
     envelope: &Path,
     size: u64,
-) -> Result<Result<u64, Option<i32>>, String> {
+) -> Result<Result<u64, Rejection>, String> {
     let finished = call_any(
         &provider.path,
         &[
@@ -294,11 +298,49 @@ fn verify_profile(
         ],
         "envelope inspection",
     )?;
-    let code = finished.status.code();
+    let status = finished.status.code();
+    let rejected = Rejection::Profile {
+        status,
+        parse_error: is_parse_error(&finished.stderr),
+    };
     if !finished.status.success() {
-        return Ok(Err(code));
+        return Ok(Err(rejected));
     }
-    Ok(inspect(&finished.stdout, size).ok_or(code))
+    Ok(inspect(&finished.stdout, size).ok_or(rejected))
+}
+
+/// True when `stderr` is non-empty and every non-empty line is an OpenSSL
+/// error-queue entry of the "asn1 encoding routines" library, which is what
+/// OpenSSL 4.0.4 `asn1parse` prints for malformed or truncated DER. Its I/O
+/// and resource errors print "Can't open" or `system library` / `BIO routines`
+/// entries, and an empty file prints a bare "Error: ..." line; none of those
+/// matches, so exit status 1 alone never demonstrates a parse failure.
+fn is_parse_error(stderr: &[u8]) -> bool {
+    let mut lines = stderr
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .peekable();
+    lines.peek().is_some() && lines.all(is_parse_error_line)
+}
+
+/// `<hex thread id>:error:<8 hex digits>:asn1 encoding routines:<detail>`.
+fn is_parse_error_line(line: &[u8]) -> bool {
+    let mut fields = line.splitn(5, |byte| *byte == b':');
+    let (Some(id), Some(error), Some(code), Some(library), Some(_)) = (
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+    ) else {
+        return false;
+    };
+    let hex = |text: &[u8]| !text.is_empty() && text.iter().all(u8::is_ascii_hexdigit);
+    hex(id)
+        && error == b"error"
+        && code.len() == 8
+        && hex(code)
+        && library == b"asn1 encoding routines"
 }
 
 fn profile_report(note: &str) -> String {
@@ -404,8 +446,8 @@ fn decrypt(
                     shown(&envelope.path)
                 )
             })?;
-        let content = verify_profile(&provider, &copy, copied)?.map_err(|code| {
-            *rejection = Some(Rejection::Profile(code));
+        let content = verify_profile(&provider, &copy, copied)?.map_err(|rejected| {
+            *rejection = Some(rejected);
             PROFILE_REJECTED.to_owned()
         })?;
         let staging = ws.precreate(".plaintext.staging")?;
@@ -905,5 +947,31 @@ mod tests {
         }
         let depth = mutated(|rows| rows[9].1 = 5);
         assert_eq!(inspect(&depth, SIZE), None);
+    }
+
+    #[test]
+    fn only_asn1_error_queue_lines_are_a_parse_error() {
+        let asn1 = b"00937239F37F0000:error:0680009B:asn1 encoding routines:ASN1_get_object:too long:crypto/asn1/asn1_lib.c:95:\n";
+        assert!(is_parse_error(asn1));
+        assert!(is_parse_error(&[asn1.as_slice(), asn1].concat()));
+        let system = b"0033:error:8000000D:system library:BIO_new_file:Permission denied:x.c:73:\n";
+        for other in [
+            b"".as_slice(),
+            b"\n",
+            b"Error: offset out of range\n",
+            b"Can't open \"x\" for reading, No such file or directory\n",
+            system,
+            b"00:error:1:asn1 encoding routines:x:y\n",
+            b"zz:error:0680009B:asn1 encoding routines:x:y\n",
+            b"00:warning:0680009B:asn1 encoding routines:x:y\n",
+            b"00:error:0680009B:asn1 encoding routines\n",
+            &[asn1.as_slice(), system].concat(),
+        ] {
+            assert!(
+                !is_parse_error(other),
+                "{:?}",
+                String::from_utf8_lossy(other)
+            );
+        }
     }
 }

@@ -69,7 +69,7 @@ encrypted content, a 2-byte header and the 16-byte tag.
 | `IMPLICIT_REJECTION` | decapsulation completed and the secret differs; ML-KEM does not report an error for a modified ciphertext or another key |
 | `REFUSED_BY_PROVIDER` | ML-DSA: exit status 1 with `Signature Verification Failure`; CMS: `cms -decrypt` exit status 4 |
 | `REJECTED_BY_LENGTH_CHECK` | HORIZON-PQ refused the length; the provider operation did not run |
-| `REJECTED_BY_PROFILE_CHECK` | the envelope did not match the fixed profile (including an `asn1parse` parse error, exit status 1); authenticated decryption was **not** exercised |
+| `REJECTED_BY_PROFILE_CHECK` | the envelope did not match the fixed profile (`asn1parse` ran and the structure differs, or `asn1parse` exited with status 1 and printed only ASN.1 parse errors, see below); authenticated decryption was **not** exercised |
 | `REJECTED_BY_DIGEST_CHECK` | a report did not match the digest in the signed manifest |
 | `UNEXPECTED_ARTIFACT` | a recognized rejection left a file in the output directory, such as plaintext |
 
@@ -82,11 +82,20 @@ provider, a spawn failure, a timeout, an output overflow, a signal, any other
 exit status or message, and a filesystem error seen by HORIZON-PQ, including an
 output directory that cannot be read. The run stops at the first one.
 
-One case cannot be told apart. `asn1parse` also exits with status 1 on an I/O
-or resource error of its own (for example a file it cannot open or no free file
-descriptor), so such a fault at C3 is counted as `REJECTED_BY_PROFILE_CHECK`.
-This is bounded: the C1 control runs the same inspection first and must
-succeed, and C3 does not exercise authenticated decryption in any case.
+`asn1parse` exits with status 1 both for malformed DER and for an I/O or
+resource error of its own (a file it cannot open or read, no free descriptor),
+so the status alone proves nothing. Measured with OpenSSL 4.0.4, stderr tells
+them apart: for a truncated or malformed envelope it consists only of
+error-queue lines of the `asn1 encoding routines` library; an I/O error prints
+`Can't open ...` or `system library` / `BIO routines` lines, and an empty file
+prints a bare `Error: offset out of range`. At C3, exit status 1 counts as
+`REJECTED_BY_PROFILE_CHECK` only when stderr is non-empty and every line is such
+an ASN.1 error-queue line; exit status 1 with no message, any other message, or
+a mixed message is an infrastructure failure (exit status 1, `INCOMPLETE`), not
+an observed rejection. The signal is specific to the qualified provider: a
+provider that words its errors differently makes C3 inconclusive, never falsely
+expected. `secure decrypt` and `secure encrypt` themselves are unchanged. C3
+does not exercise authenticated decryption in any case.
 
 `REFUSED_BY_PROVIDER` means that the provider refused. It may include an
 internal provider error, and alone it does not prove that anything was tampered
