@@ -1,0 +1,50 @@
+HORIZON-PQ migration analysis (directory)
+Mode: offline read-only static text scan with operator-declared context
+Scan status: COMPLETE
+Files scanned: 1
+Entries skipped: 0 (hidden 0, symbolic link 0, excluded directory 0, unsupported extension 0, special file 0, oversized 0)
+Errors: 0
+Findings: 2
+Usage: unknown (operator-declared, shared by all findings)
+
+HNDL context: not assessed (no scenario supplied; no lifetime,
+  migration duration or threat horizon was assumed)
+
+Findings by outcome:
+  REVIEW_MIGRATION           0
+  CONFIRM_USAGE              2
+  REVIEW_SECURITY_MARGIN     0
+  VALIDATE_PQ_INTEGRATION    0
+  INCOMPATIBLE_USAGE         0
+  INSUFFICIENT_CONTEXT       0
+
+Findings:
+  OUTCOME                  RULE  ALGORITHM    LOCATION
+  CONFIRM_USAGE            M3    RSA          sample.rs:1
+  CONFIRM_USAGE            M3    RSA          sample.rs:2
+
+Guidance by algorithm:
+  RSA: CONFIRM_USAGE (M3)
+    Rationale:
+      The algorithm has several registry purposes and the usage is unknown, or
+      its assessed purpose has no migration path. No single purpose is assumed,
+      and the migration path differs per purpose. Declare the actual usage.
+    Candidate paths:
+      none
+    Next steps:
+      - Determine the actual usage at each location.
+      - Re-run with an explicit --usage.
+
+Warnings:
+  Findings are textual matches only, not confirmed cryptographic use. One
+  shared usage (and HNDL scenario, if supplied) was applied to every finding;
+  each outcome holds only if the match reflects real use in that context.
+
+Limitations:
+  Investigation guidance only: not a migration plan, automated migration,
+  certification, compliance judgment or security guarantee. Candidates are
+  not drop-in replacements and need engineering review. Standardization of
+  an algorithm does not validate any implementation. Declared usages and
+  textual findings are not verified system-level evidence. HORIZON-PQ
+  provides no production-qualified cryptographic protection.
+  Details: docs/MIGRATION.md

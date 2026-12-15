@@ -829,6 +829,50 @@ fn sign_then_verify_succeeds_and_the_original_is_untouched() {
     assert!(snapshot(&out) == signed_before);
 }
 
+/// A real bundle signed by the published v0.1.0 binary (see the README next to
+/// it). The producer version is declared, not authenticated, and no format
+/// changed, so the current binary must still verify it.
+#[test]
+fn a_bundle_signed_by_v0_1_0_still_verifies() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/proof-v0.1.0");
+    let dir = TempDir::new();
+    let bundle = dir.join("bundle");
+    fs::create_dir(&bundle).expect("bundle");
+    for name in FIVE {
+        fs::copy(fixture.join("bundle").join(name), bundle.join(name)).expect("copy");
+    }
+    let public = fixture.join("public.pem");
+    let output = hpq(&[
+        "proof",
+        "verify",
+        text(&bundle),
+        "--public-key",
+        text(&public),
+    ]);
+    assert_ok(&output);
+    let expected = "Outcome: VERIFIED\nManifest format: 1\n\
+         Producer version: 0.1.0 (declared, not authenticated)\n\
+         Policy: pq-transition\nUsage: unknown\nHNDL: none\n\
+         Evidence completeness: COMPLETE (declared by the signed manifest; discovery not rerun)\n\
+         Signature: VALID (ML-DSA-65, exact manifest bytes, operator-supplied public key)\n\
+         Report digests: VERIFIED (3 of 3)\n";
+    assert!(stdout(&output).starts_with(expected), "{}", stdout(&output));
+    assert_ne!(env!("CARGO_PKG_VERSION"), "0.1.0");
+
+    // The declared version is not what is trusted: a changed byte is refused.
+    let mut report = read(&bundle.join("discovery.txt"));
+    report[0] ^= 1;
+    fs::write(bundle.join("discovery.txt"), report).expect("modify");
+    let output = hpq(&[
+        "proof",
+        "verify",
+        text(&bundle),
+        "--public-key",
+        text(&public),
+    ]);
+    assert!(!output.status.success(), "{}", stdout(&output));
+}
+
 #[test]
 fn verify_reports_the_bound_hndl_scenario() {
     let world = World::new();
