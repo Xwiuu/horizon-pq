@@ -1,5 +1,6 @@
 mod ci;
 mod discovery;
+mod entropy;
 mod kem;
 mod lab;
 mod migration;
