@@ -196,7 +196,9 @@ and its directory are trusted and not writable by untrusted parties.
   (reap) the child; after a signal the server exits with status 0. The run is
   reported `timeout` (deadline) or `execution_failure` (cancel/shutdown). A
   cancelled request gets **no response frame** (the SDK suppresses it), so a
-  client must not wait for one.
+  client must not wait for one. These signals are honoured before the MCP
+  handshake too: a server still waiting for `initialize` exits with status 0 on
+  receipt (no child exists then), while EOF before `initialize` exits with 1.
 - SIGKILL or a crash of the server cannot be handled. The child is started with
   `PR_SET_PDEATHSIG(SIGKILL)`, so the kernel kills the **direct child** when the
   server dies (this is tied to the spawning thread; the server uses a
@@ -224,8 +226,8 @@ and its directory are trusted and not writable by untrusted parties.
   `io.modelcontextprotocol/protocolVersion` and `.../clientCapabilities` on each
   request; `server/discover`, `tools/list` and `tools/call` were exercised that
   way against the server (see the test `ac1_stateless_2026_07_28_requests`).
-  Claude Code was seen using 2025-06-18; the revision the other two negotiated
-  was not observed.
+  The server answered 2025-06-18 in Claude Code's own MCP log; the revision the
+  other two negotiated was not observed.
 - Message size: the SDK's stdio transport (`AsyncRwTransport`) enforces a
   per-line cap that defaults to 16 MiB; the server lowers it to 256 KiB with
   `with_max_line_length`. A longer line is discarded without buffering the rest;
@@ -283,7 +285,8 @@ temporary configuration only, never a global one. Adjust the absolute paths.
 
 Run `claude -p "<prompt>" --mcp-config .mcp.json --strict-mcp-config
 --allowedTools mcp__hpq__hpq_version,mcp__hpq__hpq_scan,...`. Tools appear as
-`mcp__hpq__hpq_*`; protocol revision 2025-06-18 was seen.
+`mcp__hpq__hpq_*`; the server answered protocol revision 2025-06-18 in Claude
+Code's own MCP log.
 
 **codex-cli 0.175.0**: in a throw-away `CODEX_HOME`, `config.toml`:
 

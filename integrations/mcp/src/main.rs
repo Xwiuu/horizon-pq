@@ -241,9 +241,13 @@ async fn main() {
     });
     let (read, write) = rmcp::transport::stdio_pipes();
     let transport = AsyncRwTransport::new(read, write).with_max_line_length(MAX_MESSAGE_BYTES);
-    let service = match Hpq(shared.clone()).serve(transport).await {
-        Ok(s) => s,
-        Err(_) => std::process::exit(1),
+    // A signal during the handshake exits cleanly: no child exists yet.
+    let service = tokio::select! {
+        r = Hpq(shared.clone()).serve(transport) => match r {
+            Ok(s) => s,
+            Err(_) => std::process::exit(1),
+        },
+        _ = stop.wait() => std::process::exit(0),
     };
     // Client EOF or a termination signal: both take the same cleanup path.
     tokio::select! {
