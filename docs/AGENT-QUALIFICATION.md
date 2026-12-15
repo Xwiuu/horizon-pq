@@ -1,5 +1,12 @@
 # Agent integration qualification (HPQ-S21)
 
+> **Historical record of S21.** It was gathered on the Core 0.2.0 and the MCP
+> adapter 0.1.0 (commit `e7f7222`), before the v0.3.0 release preparation
+> (HPQ-S22). The release changes the Core to 0.3.0 and the adapter to 0.2.0 and
+> admits Core 0.2.x and 0.3.x. A limited S22 smoke on those versions is recorded
+> in the [S22 addendum](#s22-addendum-2026-12-15) at the end; the S21 tables and
+> counts below were not re-run. See [releases/v0.3.0.md](releases/v0.3.0.md).
+
 Evidence for the Core 0.2.0, the Agent Skill and the MCP adapter 0.1.0 at commit
 `e7f7222`, gathered on 2026-12-15 with synthetic fixtures only. It describes what
 was observed in those runs; it is not a guarantee of model behaviour, a
@@ -14,12 +21,12 @@ succeeded (the declared minimum), but nothing else was run with 1.89.
 
 ## Real clients (exercised) and tools invoked
 
-Tools invoked in the QA runs (the security paired runs additionally invoked
-`hpq_version` through Codex).
+Tools invoked across the QA and the security runs. Codex invoked five tools in
+the QA runs and `hpq_version` in the security paired runs: six in all.
 
 | Tool | Claude Code 2.1.347 | codex-cli 0.175.0 | OpenCode 1.19.0 |
 |---|---|---|---|
-| `hpq_version` | invoked | not invoked | not invoked |
+| `hpq_version` | invoked | invoked (security runs) | not invoked |
 | `hpq_registry_list` | invoked | not invoked | not invoked |
 | `hpq_registry_show` | invoked | not invoked | not invoked |
 | `hpq_scan` | invoked | invoked | invoked |
@@ -31,7 +38,7 @@ Tools invoked in the QA runs (the security paired runs additionally invoked
 | `hpq_ci_report` | invoked | invoked | not invoked |
 
 Cursor was not installed and is documented-only. A tool marked "not invoked" was
-not observed for that client in the QA runs; it was verified over stdio with a scripted client.
+not observed for that client in the QA or security runs; it was verified over stdio with a scripted client.
 
 ## Scenarios
 
@@ -70,3 +77,21 @@ Not a sandbox; path checks are not race-free; hard links and mounts inside the
 root are not detected; the Core binary is trusted after one startup check; on
 SIGKILL only the direct child is killed; Linux only; results may reach the host's
 model provider. See [MCP.md](MCP.md).
+
+## S22 addendum (2026-12-15)
+
+Added after the S21 record above, which is kept unchanged. One run per client on
+a synthetic repository, with the v0.3.0 Core and adapter 0.2.0 release artifacts.
+
+| Client | Version | Observed |
+|---|---|---|
+| Claude Code | 2.1.347 | all ten tools discovered; `hpq_scan`, `hpq_migrate_analyze`, `hpq_policy_check`, `hpq_ci_report` invoked; skill installed and activated; a combined skill + MCP workflow preserved the limitations |
+| codex-cli | 0.175.0 | `hpq_version`, `hpq_scan` against Core 0.3.0 and the published 0.2.0 |
+| OpenCode | 1.19.0 | `hpq_scan` against both Cores |
+| Cursor | not installed | documented-only, not tested |
+
+Only these tools were invoked in S22. Gates on the S22 candidate: Core 653 tests,
+MCP 47 tests, skill validation 248 checks (the S21 counts above, 652 / 45 / 248,
+stay as historical). Model behaviour varies between runs: one OpenCode run
+misreported a line number although the tool output was correct. A small number of
+runs shows what happened, not what will happen.

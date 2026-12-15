@@ -276,6 +276,10 @@ if [ "$mode" = full ]; then
             run "${argv[@]:1}"
             [ "$rc" -eq "$want" ]; check "example '$cmd' exited $rc, documented $want" $?
             for e in "${expects[@]+"${expects[@]}"}"; do
+                if [ "$e" = 'horizon-pq 0.<minor>.<patch>' ]; then
+                    [[ $out =~ ^horizon-pq\ 0\.[0-9]+\.[0-9]+$ ]]; check "example '$cmd' output is not horizon-pq 0.<minor>.<patch>" $?
+                    continue
+                fi
                 [[ $out == *"$e"* ]]; check "example '$cmd' output lacks '$e'" $?
             done
         done < "$cmdfile"

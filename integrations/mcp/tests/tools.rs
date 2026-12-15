@@ -55,7 +55,7 @@ fn check_against_core(
         sc["tool_version"]
             .as_str()
             .unwrap()
-            .starts_with("horizon-pq 0.2.")
+            .starts_with("horizon-pq 0.")
     );
     let lim = sc["limitations"].as_array().unwrap();
     assert!(

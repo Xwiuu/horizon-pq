@@ -1,0 +1,10 @@
+HORIZON-PQ proof manifest
+format-version: 1
+producer-version: 0.2.0
+policy: pq-transition
+usage: signature
+hndl: none
+scan-status: COMPLETE
+artifact: discovery.txt 926 66f81889dfd2d21f142c4d4f11f585bc1852cc37705b0c66be2ca3be53a34d73
+artifact: migration.txt 3284 ea02953d32a2c611e25d5d0d3754fb744a92732f5a5e707b60bb2d8dedc3274e
+artifact: policy.txt 1485 27235930a6e036dd65850380b00b6edef778425905f74371b8c79f66a023f5e4

@@ -829,12 +829,13 @@ fn sign_then_verify_succeeds_and_the_original_is_untouched() {
     assert!(snapshot(&out) == signed_before);
 }
 
-/// A real bundle signed by the published v0.1.0 binary (see the README next to
-/// it). The producer version is declared, not authenticated, and no format
-/// changed, so the current binary must still verify it.
-#[test]
-fn a_bundle_signed_by_v0_1_0_still_verifies() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/proof-v0.1.0");
+/// Verifies a real signed bundle from an earlier release (see the README next
+/// to each fixture). The producer version is declared, not authenticated, and
+/// no format changed, so the current binary must still verify it.
+fn assert_earlier_release_bundle_verifies(fixture_name: &str, producer: &str, usage: &str) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(fixture_name);
     let dir = TempDir::new();
     let bundle = dir.join("bundle");
     fs::create_dir(&bundle).expect("bundle");
@@ -850,14 +851,20 @@ fn a_bundle_signed_by_v0_1_0_still_verifies() {
         text(&public),
     ]);
     assert_ok(&output);
-    let expected = "Outcome: VERIFIED\nManifest format: 1\n\
-         Producer version: 0.1.0 (declared, not authenticated)\n\
-         Policy: pq-transition\nUsage: unknown\nHNDL: none\n\
+    let expected = format!(
+        "Outcome: VERIFIED\nManifest format: 1\n\
+         Producer version: {producer} (declared, not authenticated)\n\
+         Policy: pq-transition\nUsage: {usage}\nHNDL: none\n\
          Evidence completeness: COMPLETE (declared by the signed manifest; discovery not rerun)\n\
          Signature: VALID (ML-DSA-65, exact manifest bytes, operator-supplied public key)\n\
-         Report digests: VERIFIED (3 of 3)\n";
-    assert!(stdout(&output).starts_with(expected), "{}", stdout(&output));
-    assert_ne!(env!("CARGO_PKG_VERSION"), "0.1.0");
+         Report digests: VERIFIED (3 of 3)\n"
+    );
+    assert!(
+        stdout(&output).starts_with(&expected),
+        "{}",
+        stdout(&output)
+    );
+    assert_ne!(env!("CARGO_PKG_VERSION"), producer);
 
     // The declared version is not what is trusted: a changed byte is refused.
     let mut report = read(&bundle.join("discovery.txt"));
@@ -871,6 +878,18 @@ fn a_bundle_signed_by_v0_1_0_still_verifies() {
         text(&public),
     ]);
     assert!(!output.status.success(), "{}", stdout(&output));
+}
+
+/// A real bundle signed by the published v0.1.0 binary.
+#[test]
+fn a_bundle_signed_by_v0_1_0_still_verifies() {
+    assert_earlier_release_bundle_verifies("proof-v0.1.0", "0.1.0", "unknown");
+}
+
+/// A real bundle created and signed by the v0.2.0 release code.
+#[test]
+fn a_bundle_signed_by_v0_2_0_still_verifies() {
+    assert_earlier_release_bundle_verifies("proof-v0.2.0", "0.2.0", "signature");
 }
 
 #[test]

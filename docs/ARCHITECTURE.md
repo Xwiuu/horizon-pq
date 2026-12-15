@@ -1,8 +1,9 @@
 # Architecture
 
-## Current architecture (0.2.0)
+## Current architecture (0.3.0)
 
-This section describes version 0.2.0. The v0.1.0 binary does not include
+This section describes version 0.3.0 (the command set is that of 0.2.0).
+The v0.1.0 binary does not include
 `quantum`, `entropy` or `resilience`, which are new in 0.2.0.
 
 HORIZON-PQ is a **single Cargo package** (`horizon-pq`) that builds a single
