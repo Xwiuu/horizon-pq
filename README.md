@@ -249,6 +249,15 @@ reliable way to invoke it.
 - "Add a HORIZON-PQ gate in report mode to our CI and show me the change before
   editing."
 
+**MCP tools (optional).** For clients that speak the Model Context Protocol, the
+separate `integrations/mcp` package builds `horizon-pq-mcp`, a local STDIO server
+that exposes ten read-only commands as typed tools inside one workspace root. It
+has its own dependencies (the official Rust SDK); the Core stays dependency-free.
+See [docs/MCP.md](docs/MCP.md) for build, startup, schemas, limits and trust
+assumptions. No MCP client has been verified yet, and the per-client
+configurations in that document are unverified until independent runs record
+them.
+
 **Limitations.** Skill instructions are not a sandbox: a model can ignore or
 misapply them, so keep the host agent's permission prompts on and review every
 command. Findings are textual matches, not proof of use; an incomplete scan,
