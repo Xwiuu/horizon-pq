@@ -77,6 +77,14 @@ pub enum Command {
 pub struct Report {
     pub text: String,
     pub invalid: bool,
+    /// Which check produced an INVALID outcome.
+    pub(crate) rejection: Option<Rejection>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rejection {
+    Length,
+    Provider,
 }
 
 // ---------------------------------------------------------------- parsing
@@ -165,6 +173,7 @@ fn done(text: String) -> Result<Report, String> {
     Ok(Report {
         text,
         invalid: false,
+        rejection: None,
     })
 }
 
@@ -348,12 +357,15 @@ fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report
         ],
     )?
     .ok_or("public key is not an ML-DSA key")?;
-    let reason = if sig.size != set.signature_size() {
-        Some(format!(
-            "signature is {} bytes; {} signatures are {} bytes",
-            sig.size,
-            set.name(),
-            set.signature_size()
+    let refusal = if sig.size != set.signature_size() {
+        Some((
+            Rejection::Length,
+            format!(
+                "signature is {} bytes; {} signatures are {} bytes",
+                sig.size,
+                set.name(),
+                set.signature_size()
+            ),
         ))
     } else {
         let finished = crate::kem::call_any(
@@ -376,13 +388,16 @@ fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report
         )?;
         match (finished.status.code(), finished.stdout.as_slice()) {
             (Some(0), VERIFIED) => None,
-            (Some(1), REFUSED) => Some("the provider reported a verification failure".to_owned()),
+            (Some(1), REFUSED) => Some((
+                Rejection::Provider,
+                "the provider reported a verification failure".to_owned(),
+            )),
             _ => return Err("provider operation failed: verification".to_owned()),
         }
     };
-    let outcome = match &reason {
+    let outcome = match &refusal {
         None => "Outcome: VALID\n".to_owned(),
-        Some(reason) => format!("Outcome: INVALID\nReason: {reason}\n"),
+        Some((_, reason)) => format!("Outcome: INVALID\nReason: {reason}\n"),
     };
     Ok(Report {
         text: format!(
@@ -395,7 +410,8 @@ fn verify(public_key: &OsStr, input: &OsStr, signature: &OsStr) -> Result<Report
             sig.size,
             limitations(true)
         ),
-        invalid: reason.is_some(),
+        invalid: refusal.is_some(),
+        rejection: refusal.map(|(rejection, _)| rejection),
     })
 }
 

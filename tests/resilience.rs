@@ -266,6 +266,10 @@ fn report(
     let mut left = completed;
     let mut unexpected = 0;
     for (title, rows) in groups {
+        // A suite's heading appears once one of its scenarios completed.
+        if left == 0 {
+            break;
+        }
         out.push_str(&format!("\n{title}\n"));
         for (id, name, expected) in rows.iter().take(left) {
             let observed = changed
@@ -283,9 +287,6 @@ fn report(
             ));
         }
         left = left.saturating_sub(rows.len());
-        if left == 0 && completed < total {
-            break;
-        }
     }
     out.push_str(&format!(
         "\nScenarios completed: {completed} of {total}\n\
@@ -673,6 +674,22 @@ fn plaintext_left_by_a_rejected_operation_is_reported() {
         "secure",
         &[SECURE],
         &[("C2", "UNEXPECTED_ARTIFACT")],
+    );
+}
+
+#[test]
+fn a_file_left_by_an_unrecognized_failure_does_not_make_it_a_rejection() {
+    let provider = intercept(
+        "*-decrypt*/C2.out/*",
+        "echo leak > \"${out%/*}/plaintext.bin\"; exit 1",
+    );
+    assert_incomplete(
+        &run("secure", Some(&provider)),
+        "secure",
+        &[SECURE],
+        &[],
+        1,
+        "C2: decryption failed",
     );
 }
 

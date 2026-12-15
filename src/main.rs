@@ -9,6 +9,7 @@ mod proof;
 mod quantum;
 mod radar;
 mod registry;
+mod resilience;
 mod risk;
 mod secure;
 mod signature;
@@ -123,6 +124,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " entropy <COMMAND>\n",
+            "       ",
+            name!(),
+            " resilience <COMMAND>\n",
         )
     };
 }
@@ -219,6 +223,19 @@ macro_rules! entropy_usage {
             "       ",
             name!(),
             " entropy compare --bytes N\n",
+        )
+    };
+}
+
+macro_rules! resilience_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " resilience --help\n",
+            "       ",
+            name!(),
+            " resilience run --suite SUITE\n",
         )
     };
 }
@@ -380,6 +397,7 @@ const HELP: &str = concat!(
     "  ci         Gate a pipeline on policy outcomes through exit statuses\n",
     "  quantum    Simulate small quantum circuits classically (experimental)\n",
     "  entropy    Observe statistics of binary samples (experimental, no certification)\n",
+    "  resilience Check expected rejections of the cryptographic commands (experimental)\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -464,7 +482,8 @@ const QUANTUM_HELP: &str = concat!(
     "      CNOT:<control>:<target> (control and target differ)\n",
     "Qubit indices start at 0; qubit 0 is the rightmost bit of a basis label.\n",
     "bell is the circuit --qubits 2 --gate H:0 --gate CNOT:0:1.\n",
-    "The report lists at most 32 basis states and probabilities, not measurements.\n",
+    "The report lists at most 32 basis states with their complex amplitudes and\n",
+    "probabilities, not measurements.\n",
     "\n",
     "Exit status:\n",
     "  0  Simulation completed\n",
@@ -493,6 +512,33 @@ const ENTROPY_HELP: &str = concat!(
     "  1  Acquisition, read, numerical or output write failure\n",
     "  2  Usage error or unsuitable file\n",
     "Details: docs/ENTROPY.md\n",
+);
+const RESILIENCE_USAGE: &str = resilience_usage!();
+const RESILIENCE_HELP: &str = concat!(
+    "Run bounded local experiments that compare the expected with the observed\n",
+    "behaviour of the cryptographic commands under controlled input changes, on\n",
+    "throwaway synthetic data through the OpenSSL provider found on PATH (OpenSSL\n",
+    "3.6.0 or later for the secure suite). Experimental: not cryptanalysis and not a\n",
+    "security certification. Offline; takes no key, ciphertext or file of yours.\n",
+    "\n",
+    resilience_usage!(),
+    "\n",
+    "SUITE: kem        ML-KEM-768 decapsulation                  4 scenarios\n",
+    "       signature  ML-DSA-65 verification                    5 scenarios\n",
+    "       secure     CMS AuthEnvelopedData decryption          4 scenarios\n",
+    "       proof      ML-DSA-65 signed evidence bundle          5 scenarios\n",
+    "       all        the four suites in this order            18 scenarios\n",
+    "\n",
+    "Temporary files are created in one private directory under TMPDIR (absolute),\n",
+    "which is removed afterwards; they are not securely erased.\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Every scenario completed with the expected observation\n",
+    "  1  Provider, timeout, output limit, filesystem, cleanup or output failure,\n",
+    "     incomplete experiment or failed control\n",
+    "  2  Usage error or unknown suite\n",
+    "  3  Completed with at least one unexpected observation\n",
+    "Details: docs/RESILIENCE.md\n",
 );
 const REGISTRY_USAGE: &str = registry_usage!();
 const REGISTRY_HELP: &str = concat!(
@@ -726,9 +772,9 @@ const SECURE_HELP: &str = concat!(
     "Encrypt a file to one recipient certificate and decrypt it with the private key,\n",
     "as one fixed CMS profile (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo,\n",
     "HKDF-SHA256, AES-256 key wrap, AES-256-GCM) through the OpenSSL provider found\n",
-    "on PATH: OpenSSL 3.6.0 or later (verified with 4.0.3). HORIZON-PQ implements\n",
-    "no cryptography. Experimental: not qualified for production cryptographic\n",
-    "protection. Offline.\n",
+    "on PATH: OpenSSL 3.6.0 or later (qualified with 4.0.3; behaviour requalified\n",
+    "with 4.0.4, the audit was not repeated). HORIZON-PQ implements no cryptography.\n",
+    "Experimental: not qualified for production cryptographic protection. Offline.\n",
     "\n",
     secure_usage!(),
     "\n",
@@ -846,6 +892,9 @@ fn main() -> ExitCode {
         }
         if first == "entropy" {
             return entropy(rest);
+        }
+        if first == "resilience" {
+            return resilience(rest);
         }
     }
     match run(&args) {
@@ -2339,6 +2388,23 @@ fn entropy(args: &[OsString]) -> ExitCode {
         },
         Err(failure) => Outcome::error(failure.code, format!("error: {}\n", failure.message)),
     })
+}
+
+/// Like `entropy`, reports a failed stdout write on stderr.
+fn resilience(args: &[OsString]) -> ExitCode {
+    let mut outcome = match resilience::parse(args) {
+        Ok(resilience::Command::Help) => Outcome::success(RESILIENCE_HELP.to_owned()),
+        Ok(resilience::Command::Run(suite)) => resilience::run(suite),
+        Err(first_line) => Outcome::error(2, format!("{first_line}\n{RESILIENCE_USAGE}")),
+    };
+    let stdout = std::mem::take(&mut outcome.stdout);
+    if write_stdout(&stdout).is_err() {
+        return finish(Outcome::error(
+            1,
+            "error: cannot write to standard output\n".to_owned(),
+        ));
+    }
+    finish(outcome)
 }
 
 fn lab(args: &[OsString]) -> Outcome {
