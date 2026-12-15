@@ -245,13 +245,13 @@ if [ "$mode" = full ]; then
             [[ $line == '$ '* ]] || continue
             n=$((n + 1))
             spec=${line#'$ '}
-            cmd=${spec%% \# *}
-            rest=""
-            [[ $spec == *' # '* ]] && rest=${spec#*' # '}
+            cmd=$(printf '%s' "$spec" | sed -E 's/[[:space:]]+#[[:space:]].*$//')
+            rest=${spec#"$cmd"}
+            rest=$(printf '%s' "$rest" | sed -E 's/^[[:space:]]*#[[:space:]]*//')
             want=0
             expects=()
             if [ -n "$rest" ]; then
-                IFS=$'\n' read -r -d '' -a parts < <(printf '%s' "$rest" | sed 's/ # /\n/g'; printf '\0')
+                IFS=$'\n' read -r -d '' -a parts < <(printf '%s' "$rest" | sed -E 's/[[:space:]]+#[[:space:]]+/\n/g'; printf '\0')
                 for p in "${parts[@]}"; do
                     case $p in
                         exit\ *) want=${p#exit } ;;
