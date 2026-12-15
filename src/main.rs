@@ -120,6 +120,9 @@ macro_rules! root_usage {
             "       ",
             name!(),
             " quantum <COMMAND>\n",
+            "       ",
+            name!(),
+            " entropy <COMMAND>\n",
         )
     };
 }
@@ -197,6 +200,25 @@ macro_rules! quantum_usage {
             "       ",
             name!(),
             " quantum bell\n",
+        )
+    };
+}
+
+macro_rules! entropy_usage {
+    () => {
+        concat!(
+            "Usage: ",
+            name!(),
+            " entropy --help\n",
+            "       ",
+            name!(),
+            " entropy sample --bytes N\n",
+            "       ",
+            name!(),
+            " entropy analyze FILE\n",
+            "       ",
+            name!(),
+            " entropy compare --bytes N\n",
         )
     };
 }
@@ -357,6 +379,7 @@ const HELP: &str = concat!(
     "  proof      Create, sign and verify offline migration evidence bundles through OpenSSL\n",
     "  ci         Gate a pipeline on policy outcomes through exit statuses\n",
     "  quantum    Simulate small quantum circuits classically (experimental)\n",
+    "  entropy    Observe statistics of binary samples (experimental, no certification)\n",
     "\n",
     "Options:\n",
     "  --help     Print help and exit\n",
@@ -448,6 +471,28 @@ const QUANTUM_HELP: &str = concat!(
     "  1  Allocation, numerical or output write failure\n",
     "  2  Usage error\n",
     "Details: docs/QUANTUM.md\n",
+);
+const ENTROPY_USAGE: &str = entropy_usage!();
+const ENTROPY_HELP: &str = concat!(
+    "Describe the byte and bit statistics of a binary sample. Experimental research\n",
+    "tool: No randomness certification, no cryptographic entropy-source validation\n",
+    "and no security verdict. Unrelated to the cryptographic commands. Offline; raw\n",
+    "bytes are never printed and no file is written.\n",
+    "\n",
+    entropy_usage!(),
+    "\n",
+    "Commands:\n",
+    "  sample    Bytes from /dev/urandom (operating-system CSPRNG output)\n",
+    "  analyze   One regular file of 1 to 16777216 bytes, not a symbolic link\n",
+    "  compare   Four synthetic patterns and one /dev/urandom sample of N bytes\n",
+    "  N         Number of bytes, 1 to 16777216\n",
+    "  FILE      An argument starting with '-' is an option; use ./-name\n",
+    "\n",
+    "Exit status:\n",
+    "  0  Analysis completed (not a verdict about the sample)\n",
+    "  1  Acquisition, read, numerical or output write failure\n",
+    "  2  Usage error or unsuitable file\n",
+    "Details: docs/ENTROPY.md\n",
 );
 const REGISTRY_USAGE: &str = registry_usage!();
 const REGISTRY_HELP: &str = concat!(
@@ -798,6 +843,9 @@ fn main() -> ExitCode {
         }
         if first == "quantum" {
             return finish(quantum(rest));
+        }
+        if first == "entropy" {
+            return entropy(rest);
         }
     }
     match run(&args) {
@@ -2274,6 +2322,23 @@ fn quantum(args: &[OsString]) -> Outcome {
         },
         Err(first_line) => Outcome::error(2, format!("{first_line}\n{QUANTUM_USAGE}")),
     }
+}
+
+/// Unlike `finish`, reports a failed stdout write on stderr.
+fn entropy(args: &[OsString]) -> ExitCode {
+    let result = match entropy::parse(args) {
+        Ok(command) => entropy::run(command, ENTROPY_HELP),
+        Err(first_line) => {
+            return finish(Outcome::error(2, format!("{first_line}\n{ENTROPY_USAGE}")));
+        }
+    };
+    finish(match result {
+        Ok(report) => match write_stdout(&report) {
+            Ok(()) => Outcome::success(String::new()),
+            Err(_) => Outcome::error(1, "error: cannot write to standard output\n".to_owned()),
+        },
+        Err(failure) => Outcome::error(failure.code, format!("error: {}\n", failure.message)),
+    })
 }
 
 fn lab(args: &[OsString]) -> Outcome {
