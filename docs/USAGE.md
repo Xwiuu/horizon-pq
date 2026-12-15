@@ -1,12 +1,12 @@
 # Command reference
 
-Full invocation reference for `horizon-pq` 0.1.0. HORIZON-PQ is experimental,
+Full invocation reference for `horizon-pq` 0.2.0. HORIZON-PQ is experimental,
 pre-alpha software with no production-qualified cryptographic protection; do
 not use it to secure data, systems or communications. See the
 [README](../README.md) for an overview and installation.
 
-`quantum`, `entropy` and `resilience` were added after the v0.1.0 release:
-build from `main` to use them.
+`quantum`, `entropy` and `resilience` are new in v0.2.0; the v0.1.0 binary does
+not have them.
 
 ## Command families
 
@@ -227,7 +227,7 @@ Paths, hosts and files in these examples are placeholders.
 |---|---|---|
 | `horizon-pq` | help on stdout | 0 |
 | `horizon-pq --help` | help on stdout | 0 |
-| `horizon-pq --version` | `horizon-pq 0.1.0` on stdout | 0 |
+| `horizon-pq --version` | `horizon-pq 0.2.0` on stdout | 0 |
 | `horizon-pq registry list` | table of all registry entries on stdout | 0 |
 | `horizon-pq registry show <ALGORITHM>` | metadata of one entry on stdout | 0 |
 | `horizon-pq registry --help` | registry help on stdout | 0 |

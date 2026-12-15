@@ -1,7 +1,7 @@
 # Entropy statistics (`entropy`)
 
-**Experimental research capability, added after the v0.1.0 release.** The
-published v0.1.0 binary does not include it; build from `main` to use it.
+**Experimental research capability, new in v0.2.0.** The v0.1.0 binary does
+not include it.
 
 `horizon-pq entropy` describes the byte and bit statistics of a binary sample.
 It is for **scientific observation**: seeing what simple statistics do and do

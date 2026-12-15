@@ -1,6 +1,6 @@
 # Threat Model
 
-This is the threat model for HORIZON-PQ `0.1.0`. It covers the engineering
+This is the threat model for HORIZON-PQ `0.2.0`. It covers the engineering
 foundation, the cryptographic registry, the textual discovery scanner
 (HPQ-S02), the HNDL assessment (HPQ-S03), the TLS 1.3 negotiation
 inspector (HPQ-S04) and the local TLS experiment laboratory (HPQ-S05), and will be revised when an approved mission changes
@@ -8,7 +8,7 @@ what the software does.
 
 ## Scope
 
-Version `0.1.0` is a command-line program that prints help or version text,
+Version `0.2.0` is a command-line program that prints help or version text,
 informational metadata from a built-in, read-only cryptographic algorithm
 registry (see [REGISTRY.md](REGISTRY.md)), a discovery report produced by
 `scan` (see [DISCOVERY.md](DISCOVERY.md)) and HNDL planning indicators
@@ -44,13 +44,13 @@ snapshot that it removes).
 Since HPQ-S13, `ci gate` (see [DEVSECOPS.md](DEVSECOPS.md)) reads a
 directory like `scan` and sets an exit status for the invoking pipeline; it is
 offline, starts no subprocess and writes no file.
-Since HPQ-S16, on `main` after the v0.1.0 release, `quantum` (see
+Since HPQ-S16, new in v0.2.0, `quantum` (see
 [QUANTUM.md](QUANTUM.md)) simulates small circuits in memory from its
 arguments alone.
-Since HPQ-S17, also after v0.1.0, `entropy` (see [ENTROPY.md](ENTROPY.md))
+Since HPQ-S17, also new in v0.2.0, `entropy` (see [ENTROPY.md](ENTROPY.md))
 reads one operator-named file or `/dev/urandom` and prints aggregate
 statistics; it starts no subprocess and writes no file.
-Since HPQ-S18, also after v0.1.0, `resilience` (see
+Since HPQ-S18, also new in v0.2.0, `resilience` (see
 [RESILIENCE.md](RESILIENCE.md)) runs fixed experiments on throwaway keys and
 synthetic data through the `kem`, `sig`, `secure` and `proof` operations, in a
 private temporary directory that it removes; it takes no operator file.
@@ -407,6 +407,10 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 - **Refusals**: `REFUSED_BY_PROVIDER` rests on the provider's exit status and
   message and may include an internal provider error; it alone does not prove
   tampering. A profile rejection does not exercise authenticated decryption.
+  At C3, `asn1parse` exit status 1 counts as a rejection only when its stderr
+  holds nothing but ASN.1 parse errors; any other exit-1 result is an
+  infrastructure failure, because the same status also means an I/O or resource
+  error of the provider. This signal was measured on OpenSSL 4.0.4 only.
 - **Temporary secrets**: throwaway private keys and shared secrets exist in a
   mode 0700 directory under `TMPDIR` while the command runs. A killed process
   leaves it behind, and deletion is not secure erasure.
@@ -420,7 +424,7 @@ HORIZON-PQ implements no cryptography itself and writes no other files.
 
 ## Security non-goals
 
-For version `0.1.0`, HORIZON-PQ does not aim to:
+For version `0.2.0`, HORIZON-PQ does not aim to:
 
 - Provide production-qualified confidentiality, integrity or authenticity for
   any data. (`secure` delegates CMS encryption to OpenSSL; it does not

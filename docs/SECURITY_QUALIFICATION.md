@@ -211,3 +211,70 @@ mandatory gates, and is merged.
 - **PRODUCTION_CRYPTOGRAPHIC_QUALIFICATION: NOT_ESTABLISHED.**
 
 This report does not authorize making the repository public or releasing it.
+
+---
+
+# Security qualification for v0.2.0 (research edition)
+
+This section is **separate from, and does not change, the 0.1.0 report above**,
+which remains the record of that release. It is an internal qualification of the
+0.2.0 candidate, not a third-party audit, a certification or a compliance
+judgment.
+
+## Scope and what was not covered
+
+- The S14 audit above covered the thirteen modules named in its scope. It did
+  **not** cover `quantum`, `entropy` and `resilience` (new in 0.2.0), the typed
+  rejection signals added to `kem`, `signature`, `secure` and `proof`, the
+  `entropy` non-blocking open, or the changes made for this release. Nothing in
+  the 0.1.0 text may be read as covering them.
+- Changes since 0.1.0 are listed in [releases/v0.2.0.md](releases/v0.2.0.md).
+  This release adds no cryptographic primitive, algorithm, dependency,
+  command beyond the three named, or manifest format.
+
+## Environment
+
+| Item | Value |
+|---|---|
+| Platform | Linux x86-64, Fedora 45 |
+| Toolchain | rustc and cargo 1.97.1 |
+| Provider | OpenSSL 4.0.4 (`openssl-4.0.4-1.fc45`), glibc 2.44 |
+| Third-party Rust dependencies | none; `unsafe_code = "forbid"` |
+
+## Provider advisories
+
+The OpenSSL vulnerability list (openssl-library.org, read 2026-12-15) was
+reviewed for the 4.0 series. Every 4.0.x entry names a fixed release at or
+before 4.0.4, including the CMS, ASN.1 and PEM entries; no advisory was found
+that applies to 4.0.4. No provider upgrade was made. This is a reading of a
+public list, not a scan, and a version number is not proof of safety.
+
+## Version compatibility
+
+`producer-version` in a proof manifest is written from the package version, is
+declared and is not authenticated. A manifest and bundle signed by the v0.1.0
+binary still verify with the 0.2.0 binary (test
+`a_bundle_signed_by_v0_1_0_still_verifies`, over a real signed v0.1.0 bundle in
+`tests/fixtures/proof-v0.1.0`). No manifest format changed.
+
+## Findings corrected during preparation
+
+- The C3 experiment of `resilience` counted any `asn1parse` exit status 1 as an
+  observed profile rejection, although that status also means an I/O or
+  resource error. It now requires parse-error evidence on stderr (measured on
+  OpenSSL 4.0.4) and otherwise reports an infrastructure failure.
+- The documentation did not state how long a run can last past its 120-second
+  deadline. It now states the measured bound of about 190 seconds.
+
+## Verdicts
+
+The independent reviews of this candidate had not been issued when this section
+was written. The fields below are completed from the release report; nothing
+here claims a pass.
+
+- **V0_2_0_PRODUCT_SECURITY_QUALIFICATION:** see release report
+- **V0_2_0_INDEPENDENT_SECURITY_ASSESSMENT:** see release report
+- **V0_2_0_INDEPENDENT_QA:** see release report
+- **PRODUCTION_CRYPTOGRAPHIC_QUALIFICATION: NOT_ESTABLISHED.**
+
+This section does not authorize publishing or releasing anything.

@@ -6,7 +6,7 @@ input of an existing HORIZON-PQ operation and compare the **expected** with the
 their use of the OpenSSL provider. It is **not cryptanalysis**, not a test of
 the algorithms' security and not a security certification.
 
-It is on `main` only: the published v0.1.0 binary does not have this command.
+It is new in v0.2.0: the v0.1.0 binary does not have this command.
 
 ```text
 horizon-pq resilience --help

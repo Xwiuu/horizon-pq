@@ -1,7 +1,7 @@
 # Quantum simulation (`quantum`)
 
-**Experimental research capability, added after the v0.1.0 release.** The
-published v0.1.0 binary does not include it; build from `main` to use it.
+**Experimental research capability, new in v0.2.0.** The v0.1.0 binary does
+not include it.
 
 `horizon-pq quantum` computes the state vector of a small quantum circuit on a
 classical computer. It is for studying and checking textbook circuits. It is
