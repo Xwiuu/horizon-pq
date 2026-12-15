@@ -25,6 +25,9 @@ and a one-file source fixture). Each change is applied to a private copy, so the
 originals stay intact for the following scenarios. The order is fixed: `kem`,
 `signature`, `secure`, `proof`.
 
+Unlike `kem` itself, the laboratory reads the throwaway shared secrets (and the
+recovered synthetic plaintext) to compare them. They are never printed.
+
 The first scenario of each suite is its **control**. A suite whose control does
 not observe `ACCEPTED` proves nothing, so the run stops.
 
