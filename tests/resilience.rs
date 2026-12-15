@@ -694,6 +694,41 @@ fn a_file_left_by_an_unrecognized_failure_does_not_make_it_a_rejection() {
 }
 
 #[test]
+fn an_unreadable_output_directory_is_not_read_as_empty() {
+    let provider = intercept(
+        "*-decrypt*/C2.out/*",
+        "echo leak > \"${out%/*}/plaintext.bin\"; /usr/bin/chmod 000 \"${out%/*}\"; exit 4",
+    );
+    let tmp = TempDir::new();
+    let output = command(&["resilience", "run", "--suite", "secure"], &tmp.0)
+        .env("PATH", &provider.0)
+        .output()
+        .expect("run");
+    let left: Vec<PathBuf> = fs::read_dir(&tmp.0)
+        .expect("read")
+        .map(|entry| entry.expect("entry").path())
+        .collect();
+    for workspace in &left {
+        let _ = fs::set_permissions(workspace.join("C2.out"), fs::Permissions::from_mode(0o700));
+    }
+    assert_eq!(left.len(), 1, "the workspace stays");
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "error: C2: cannot read the output directory '{}'\n\
+             error: cannot remove the temporary workspace '{}'\n",
+            text(&left[0].join("C2.out")),
+            text(&left[0])
+        )
+    );
+    assert_eq!(
+        stdout(&output),
+        report("secure", &[SECURE], &[], 1, "INCOMPLETE")
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+#[test]
 fn a_different_rejection_mechanism_is_unexpected() {
     let provider = intercept(
         "*-verify*-pubin*.snapshot/*",
