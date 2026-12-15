@@ -1,0 +1,20 @@
+[package]
+name = "horizon-pq-mcp"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Local STDIO MCP adapter exposing read-only HORIZON-PQ commands"
+
+[[bin]]
+name = "horizon-pq-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { version = "=3.15.0", default-features = false, features = ["server", "transport-io", "macros"] }
+
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "process", "time", "io-util", "sync"] }
+libc = "0.2"
+
+[workspace]
