@@ -574,6 +574,32 @@ mod tests {
     }
 
     #[test]
+    fn a_fifo_swapped_in_after_the_check_does_not_block_the_open() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let checked = std::fs::symlink_metadata(manifest.join("Cargo.toml")).expect("stat");
+        let fifo = std::env::temp_dir().join(format!("hpq-entropy-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_file(&fifo);
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo");
+        assert!(made.success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let path = fifo.clone();
+        std::thread::spawn(move || {
+            let result = open_checked(&path, &checked, "x").map(drop);
+            let _ = sender.send(result.map_err(|failure| (failure.code, failure.message)));
+        });
+        // A blocking open would never answer: no writer ever opens the FIFO.
+        let result = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        let _ = std::fs::remove_file(&fifo);
+        assert_eq!(
+            result.expect("the open returned"),
+            Err((1, "input file changed before it was read".to_owned()))
+        );
+    }
+
+    #[test]
     fn a_broken_numerical_invariant_is_a_failure() {
         assert!(Stats::default().measures().is_err());
         let mut inconsistent = stats_of(&[1, 2, 3]);

@@ -23,9 +23,9 @@ const SECURE_HELP: &str = "\
 Encrypt a file to one recipient certificate and decrypt it with the private key,
 as one fixed CMS profile (AuthEnvelopedData, ML-KEM-768 KEMRecipientInfo,
 HKDF-SHA256, AES-256 key wrap, AES-256-GCM) through the OpenSSL provider found
-on PATH: OpenSSL 3.6.0 or later (verified with 4.0.3). HORIZON-PQ implements
-no cryptography. Experimental: not qualified for production cryptographic
-protection. Offline.
+on PATH: OpenSSL 3.6.0 or later (qualified with 4.0.3; behaviour requalified
+with 4.0.4, the audit was not repeated). HORIZON-PQ implements no cryptography.
+Experimental: not qualified for production cryptographic protection. Offline.
 
 Usage: horizon-pq secure --help
        horizon-pq secure encrypt --recipient <CERTIFICATE> --input <FILE> --out-dir <DIRECTORY>
