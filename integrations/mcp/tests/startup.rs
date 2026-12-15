@@ -165,15 +165,26 @@ fn ac6_binary_validation() {
     refuse(&b(&s(&plain)), &home, "not executable");
     let d = t.dir("fakes");
     for (name, line) in [
-        ("v030", "echo 'horizon-pq 0.3.0'"),
         ("v019", "echo 'horizon-pq 0.1.9'"),
+        ("v040", "echo 'horizon-pq 0.4.0'"),
+        ("v0100", "echo 'horizon-pq 0.10.0'"),
         ("garbage", "echo 'hello world'"),
         ("empty", "true"),
         ("extra", "echo 'horizon-pq 0.2.0 extra'"),
+        ("extra3", "echo 'horizon-pq 0.3.0 extra'"),
         ("suffix", "echo 'horizon-pq 0.2.0-evil'"),
+        ("suffix3", "echo 'horizon-pq 0.3.0-evil'"),
         ("other", "echo 'other-tool 0.2.0'"),
+        ("other3", "echo 'other-tool 0.3.0'"),
         ("multi", "echo 'horizon-pq 0.2.0'; echo more"),
+        ("multi3", "echo 'horizon-pq 0.3.0'; echo more"),
         ("nonnum", "echo 'horizon-pq 0.2.x'"),
+        ("nonnum3", "echo 'horizon-pq 0.3.x'"),
+        ("nopatch", "echo 'horizon-pq 0.3'"),
+        ("nopatchdot", "echo 'horizon-pq 0.3.'"),
+        ("lead", "echo ' horizon-pq 0.3.0'"),
+        ("trail", "echo 'horizon-pq 0.3.0 '"),
+        ("tenpatch", "echo 'horizon-pq 0.3.1234567890'"),
         ("major", "echo 'horizon-pq 1.2.0'"),
     ] {
         let p = fake(&d, name, line, "exit 0");
@@ -181,6 +192,8 @@ fn ac6_binary_validation() {
     }
     let failing = fake(&d, "failing", "echo 'horizon-pq 0.2.0'; exit 3", "exit 0");
     refuse(&b(&s(&failing)), &home, "version check exits non-zero");
+    let failing3 = fake(&d, "failing3", "echo 'horizon-pq 0.3.0'; exit 3", "exit 0");
+    refuse(&b(&s(&failing3)), &home, "0.3 version check exits non-zero");
     // a binary planted in the project root is not found by name
     t.file("root/horizon-pq", "x");
     std::fs::set_permissions(
@@ -201,7 +214,7 @@ fn ac6_binary_validation() {
 fn ac6_valid_start_and_patch_versions() {
     let (t, root, home) = base();
     let d = t.dir("fakes");
-    for v in ["0.2.0", "0.2.7", "0.2.15"] {
+    for v in ["0.2.0", "0.2.7", "0.2.15", "0.3.0", "0.3.7", "0.3.123456789"] {
         let p = fake(
             &d,
             &format!("v{v}"),
