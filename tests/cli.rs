@@ -4,7 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::process::{Command, Output, Stdio};
 
 const HELP: &str = "\
-horizon-pq 0.2.0
+horizon-pq 0.3.0
 Post-quantum security engineering toolkit (experimental, pre-alpha)
 
 Usage: horizon-pq [--help | --version]
@@ -126,7 +126,7 @@ fn help_flag_prints_help_exit_0() {
 fn version_flag_prints_version_exit_0() {
     let output = run(&["--version"]);
     let expected = format!("{} {}\n", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-    assert_eq!(expected, "horizon-pq 0.2.0\n");
+    assert_eq!(expected, "horizon-pq 0.3.0\n");
     assert_success(&output, &expected);
 }
 

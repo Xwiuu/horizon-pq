@@ -40,7 +40,7 @@ Exit status:
 ";
 
 const ROOT_HELP: &str = "\
-horizon-pq 0.2.0
+horizon-pq 0.3.0
 Post-quantum security engineering toolkit (experimental, pre-alpha)
 
 Usage: horizon-pq [--help | --version]
