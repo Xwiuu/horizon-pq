@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
 <title id="t">HORIZON-PQ architecture</title>
-<desc id="d">One binary with three command groups. Offline analysis reads local files. Provider-backed and network commands call the OpenSSL executable found on PATH. A separate experimental quantum command simulates circuits in memory.</desc>
+<desc id="d">One binary with three command groups. Offline analysis reads local files. Provider-backed and network commands call the OpenSSL executable found on PATH. Separate experimental research commands, quantum and entropy, simulate circuits and describe sample statistics.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#22d3ee"/></marker></defs>
 <rect width="960" height="540" fill="#0a1628"/>
 <rect x="280" y="24" width="400" height="62" rx="8" fill="#000000" stroke="#22d3ee" stroke-width="1.5"/>
@@ -8,8 +8,8 @@
 <text x="480" y="73" font-size="14" fill="#cbd5e1" text-anchor="middle">one Rust binary, standard library only</text>
 <path d="M680 55 H718" fill="none" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a)"/>
 <rect x="720" y="24" width="210" height="62" rx="8" fill="#0f2038" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="825" y="51" font-size="15" fill="#ffffff" text-anchor="middle" font-weight="bold">quantum (experimental)</text>
-<text x="825" y="73" font-size="13" fill="#cbd5e1" text-anchor="middle">classical simulation only</text>
+<text x="825" y="51" font-size="15" fill="#ffffff" text-anchor="middle" font-weight="bold">quantum · entropy</text>
+<text x="825" y="73" font-size="13" fill="#cbd5e1" text-anchor="middle">experimental research only</text>
 <path d="M480 86 V142" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#a)"/>
 <path d="M480 114 H170 V142" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#a)"/>
 <path d="M480 114 H790 V142" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#a)"/>

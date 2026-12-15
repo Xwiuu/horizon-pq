@@ -5,7 +5,8 @@ pre-alpha software with no production-qualified cryptographic protection; do
 not use it to secure data, systems or communications. See the
 [README](../README.md) for an overview and installation.
 
-`quantum` was added after the v0.1.0 release: build from `main` to use it.
+`quantum` and `entropy` were added after the v0.1.0 release: build from `main`
+to use them.
 
 ## Command families
 
@@ -92,6 +93,11 @@ not use it to secure data, systems or communications. See the
   simulation of circuits with 1 to 20 qubits and at most 100 gates; it prints
   computed probabilities. Not quantum hardware, not cryptography and not a
   source of randomness. See [QUANTUM.md](QUANTUM.md).
+- `horizon-pq entropy sample|analyze|compare`: experimental descriptive
+  statistics of 1 byte to 16 MiB from `/dev/urandom`, one local file or fixed
+  synthetic patterns. No randomness certification, no entropy-source
+  validation and no security verdict; raw bytes are never printed. See
+  [ENTROPY.md](ENTROPY.md).
 
 ## Network and filesystem behaviour
 
@@ -100,7 +106,7 @@ not use it to secure data, systems or communications. See the
   temporary snapshot that it removes).
 - Only `radar probe` and `lab compare` use sockets; `lab compare` uses IPv4 loopback only, `radar probe` is the only
   command that reaches other hosts, and `registry`, `scan`, `risk`,
-  `migrate`, `policy`, `ci` and `quantum` are offline. The only other files written are the ephemeral certificates and key of
+  `migrate`, `policy`, `ci`, `quantum` and `entropy` are offline. The only other files written are the ephemeral certificates and key of
   `lab compare`, in a private temporary directory that it removes.
   `scan`, `risk scan`, `migrate analyze`, `policy scan` and `ci gate` read local files and directories (read-only) below
   the directory they are given; `radar probe` has the provider read the
@@ -202,6 +208,10 @@ Paths, hosts and files in these examples are placeholders.
 ./target/release/horizon-pq quantum simulate --qubits 3 --gate H:0 --gate CNOT:0:2
 ./target/release/horizon-pq quantum bell
 ./target/release/horizon-pq quantum --help
+./target/release/horizon-pq entropy sample --bytes 4096
+./target/release/horizon-pq entropy analyze sample.bin
+./target/release/horizon-pq entropy compare --bytes 4096
+./target/release/horizon-pq entropy --help
 ```
 
 | Invocation | Output | Exit code |
@@ -245,13 +255,19 @@ Paths, hosts and files in these examples are placeholders.
 | `horizon-pq quantum bell` | two-qubit Bell-state report on stdout | 0 |
 | `horizon-pq quantum --help` | quantum help on stdout | 0 |
 | `quantum` allocation or numerical failure | error on stderr | 1 |
+| `horizon-pq entropy sample --bytes N` | statistics report on stdout | 0, whatever the values |
+| `horizon-pq entropy analyze FILE` | statistics report on stdout | 0, whatever the values |
+| `horizon-pq entropy compare --bytes N` | five-source report on stdout | 0, whatever the values |
+| `horizon-pq entropy --help` | entropy help on stdout | 0 |
+| `entropy analyze` file missing, a symbolic link, not a regular file, empty or over 16 MiB | error on stderr | 2 |
+| `entropy` open, read, changed-file, random-source, numerical or output failure | error on stderr | 1 |
 | unknown algorithm identifier or `policy` profile | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory missing, not a directory, or a symbolic link | error on stderr | 2 |
 | `scan`, `risk scan`, `migrate analyze` or `policy scan` directory cannot be accessed or read | error on stderr | 1 |
 | missing, duplicate or invalid `risk` scenario option | error and usage on stderr | 2 |
 | missing, duplicate or invalid `migrate` or `policy` option, or incomplete HNDL scenario | error and usage on stderr | 2 |
 | any other, missing or additional argument | error and usage on stderr | 2 |
-| stdout cannot be written | nothing | 1 |
+| stdout cannot be written | nothing (`entropy`: error on stderr) | 1 |
 
 All five `<SCENARIO>` options (`--confidentiality-years`, `--migration-years`,
 `--horizon-years`, `--exposure`, `--usage`) are required and have no
