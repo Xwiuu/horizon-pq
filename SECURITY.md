@@ -3,7 +3,7 @@
 ## Project status
 
 HORIZON-PQ is **experimental, pre-alpha** software. The current version
-(`0.2.0`) performs experimental ML-KEM and ML-DSA operations and CMS file encryption
+(`0.3.0`) performs experimental ML-KEM and ML-DSA operations and CMS file encryption
 through OpenSSL (`horizon-pq kem`, `horizon-pq sig`, `horizon-pq secure`), and
 adds experimental research commands (`quantum`, `entropy`, `resilience`) that
 are not security controls. It provides **no production-qualified cryptographic

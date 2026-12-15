@@ -259,8 +259,11 @@ has its own dependencies (the official Rust SDK); the Core stays dependency-free
 See [docs/MCP.md](docs/MCP.md) for build, startup, schemas, limits and trust
 assumptions. Claude Code 2.1.347, codex-cli 0.175.0 and OpenCode 1.19.0 were exercised on
 2026-12-15 with synthetic fixtures (exact configurations in that document).
-Claude Code invoked all ten tools, Codex six (across the QA and security runs) and
-OpenCode one; Cursor is documented-only and untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
+S21 (Core 0.2.0, adapter 0.1.0): Claude Code invoked all ten tools, Codex six
+(across the QA and security runs) and OpenCode one. S22 smoke (Core 0.3.0,
+adapter 0.2.0, one run each): `hpq_version`, `hpq_scan`, `hpq_migrate_analyze`,
+`hpq_policy_check` and `hpq_ci_report` were invoked, not all ten. Cursor is
+documented-only and untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
 untrusted parties.
 
 **Limitations.** Skill instructions are not a sandbox: a model can ignore or

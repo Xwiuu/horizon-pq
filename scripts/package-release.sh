@@ -68,6 +68,8 @@ git ls-files -z skills/horizon-pq | sort -z | while IFS= read -r -d '' f; do
     mkdir -p "$work/zip/$(dirname "${f#skills/}")"
     cp "$f" "$work/zip/${f#skills/}"
 done
+find "$work/zip" -type d -exec chmod 0755 {} +
+find "$work/zip" -type f -exec chmod 0644 {} +
 find "$work/zip" -exec touch -t "$stamp" {} +
 (cd "$work/zip" && find horizon-pq -type f | sort | zip -X -q "$out/$skill_name" -@)
 

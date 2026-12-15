@@ -15,7 +15,7 @@ specific command.
 ## Check the tool
 
 ```console
-$ horizon-pq --version  # expect: horizon-pq 0.
+$ horizon-pq --version  # expect: horizon-pq 0.<minor>.<patch>
 ```
 
 `horizon-pq --help` and `horizon-pq <family> --help` print the authoritative
