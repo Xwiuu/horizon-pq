@@ -181,16 +181,25 @@ async fn check_binary(
         stop,
     )
     .await;
-    let line = o.stdout.strip_suffix('\n').unwrap_or(&o.stdout);
-    let patch = line.strip_prefix("horizon-pq 0.2.").unwrap_or("");
-    let ok = o.status == "completed"
+    let Some(line) = core_version_line(&o.status, &o.stdout) else {
+        fail("--binary is not HORIZON-PQ 0.2.x or 0.3.x");
+    };
+    (canonical, line.to_string())
+}
+
+/// The accepted `--version` output of the Core binary, without its single
+/// trailing newline: exactly `horizon-pq 0.<M>.<P>` with M in {2, 3} and P one
+/// to nine ASCII digits, from a run that completed. Anything else is `None`.
+fn core_version_line<'a>(status: &str, stdout: &'a str) -> Option<&'a str> {
+    let line = stdout.strip_suffix('\n').unwrap_or(stdout);
+    let patch = line
+        .strip_prefix("horizon-pq 0.2.")
+        .or_else(|| line.strip_prefix("horizon-pq 0.3."))?;
+    let ok = status == "completed"
         && !patch.is_empty()
         && patch.len() <= 9
         && patch.bytes().all(|b| b.is_ascii_digit());
-    if !ok {
-        fail("--binary is not HORIZON-PQ 0.2.x");
-    }
-    (canonical, line.to_string())
+    ok.then_some(line)
 }
 
 /// Resolves when SIGTERM, SIGINT or SIGHUP arrives.
@@ -263,4 +272,49 @@ async fn main() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::core_version_line;
+
+    #[test]
+    fn admits_only_0_2_and_0_3_families() {
+        for v in ["0.2.0", "0.2.15", "0.3.0", "0.3.7", "0.3.123456789"] {
+            let out = format!("horizon-pq {v}\n");
+            assert_eq!(
+                core_version_line("completed", &out),
+                Some(format!("horizon-pq {v}").as_str())
+            );
+            assert!(core_version_line("completed", &out[..out.len() - 1]).is_some());
+        }
+    }
+
+    #[test]
+    fn refuses_everything_else() {
+        for out in [
+            "horizon-pq 0.1.9\n",
+            "horizon-pq 0.4.0\n",
+            "horizon-pq 0.10.0\n",
+            "horizon-pq 1.2.0\n",
+            "horizon-pq 0.3\n",
+            "horizon-pq 0.3.\n",
+            "horizon-pq 0.3.x\n",
+            "horizon-pq 0.3.0-evil\n",
+            "horizon-pq 0.3.0 extra\n",
+            " horizon-pq 0.3.0\n",
+            "horizon-pq 0.3.0 \n",
+            "horizon-pq 0.3.0\n\n",
+            "horizon-pq 0.3.0\nmore\n",
+            "horizon-pq 0.3.1234567890\n",
+            "other-tool 0.3.0\n",
+            "hello world\n",
+            "",
+        ] {
+            assert_eq!(core_version_line("completed", out), None, "{out:?}");
+        }
+        for status in ["execution_failure", "timeout", "incomplete"] {
+            assert_eq!(core_version_line(status, "horizon-pq 0.3.0\n"), None);
+        }
+    }
 }
