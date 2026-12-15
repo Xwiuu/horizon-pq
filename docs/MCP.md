@@ -43,10 +43,12 @@ agent host (MCP client) --stdio JSON-RPC--> horizon-pq-mcp --argv, no shell--> h
 
 ## Install and build
 
-Build the Core, then the adapter (both need a Rust toolchain; the adapter's
-the adapter declares `rust-version = "1.89"`, the highest `rust-version` that
-any package in `integrations/mcp/Cargo.lock` declares: `uuid 1.29.3` says 1.89.0,
-`rmcp 3.15.0` says 1.88; checked with `cargo metadata` over the lock):
+Build the Core, then the adapter (both need a Rust toolchain). The adapter
+declares `rust-version = "1.89"`, the highest `rust-version` that any package in
+`integrations/mcp/Cargo.lock` declares (`uuid 1.29.3` says 1.89.0, `rmcp 3.15.0`
+says 1.88; checked with `cargo metadata` over the lock). Declared is not the same
+as tested: `cargo +1.89 build --locked --release` was verified to succeed, but
+the tests and every other gate were run with rustc 1.97.1 only:
 
 ```bash
 cargo build --locked --release                                 # Core: target/release/horizon-pq
@@ -71,8 +73,8 @@ horizon-pq-mcp --help | --version
 
 | Flag | Meaning |
 |---|---|
-| `--root` | Workspace root: absolute, existing directory, canonicalized at startup. Refused: `/`, the user's home directory and any ancestor of it (`$HOME` is read only for this check). |
-| `--binary` | Trusted Core executable: absolute, regular, executable (symbolic links are resolved). At startup the server runs `<binary> --version` and requires exactly `horizon-pq 0.2.<patch>`; anything else refuses to start. It is never searched for in `PATH` or the project. |
+| `--root` | Workspace root: absolute, existing directory, canonicalized at startup. Refused: `/`, the user's home directory and any ancestor of it (best effort: the passwd home of the effective user and `$HOME` are read only for this check; if neither is available the check cannot refuse). |
+| `--binary` | Trusted Core executable (the server supports Core 0.2.x only; the skill's CLI workflow accepts 0.2.0 or later): absolute, regular, executable (symbolic links are resolved). At startup the server runs `<binary> --version` and requires exactly `horizon-pq 0.2.<patch>`; anything else refuses to start. It is never searched for in `PATH` or the project. |
 | `--timeout-secs` | Deadline for one Core run, default 60. |
 | `--max-output-bytes` | Cap per stream (stdout and stderr), default 1048576. |
 
@@ -209,7 +211,7 @@ and its directory are trusted and not writable by untrusted parties.
   kills the child (`output_limit_exceeded`, `truncated: true`).
 - No files are written, no network is used, no state is kept, no telemetry is
   sent. The server and its child hold no network sockets (the tokio runtime
-  keeps one anonymous `AF_UNIX` socket pair internally for child reaping).
+  keeps one anonymous `AF_UNIX` socket pair internally for child reaping). The one-time passwd lookup at startup uses the system's name-service configuration, which on some hosts may contact a local daemon.
 - Known gap: a Core process that detaches itself from its process group and
   closes its pipes is not tracked after a normal exit. Core 0.2.0 does not do
   this.
@@ -245,15 +247,19 @@ and its directory are trusted and not writable by untrusted parties.
   feature.
 - Direct dependencies of the adapter (4): `rmcp 3.15.0`, `serde_json 1.0.157`,
   `tokio 1.54.2` (features `rt`, `macros`, `process`, `time`, `io-util`, `sync`, `signal`),
-  `libc 0.2.191` (`killpg` to kill a child's process group, `prctl`/`getppid` in the child before exec, and `getpwuid_r` to find the passwd home directory; the only `unsafe` code, each use commented).
-- `Cargo.lock` holds 71 registry packages (4 direct, 67 transitive; 64 are
-  compiled on Linux, the rest are target-specific). Transitive: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.20, equivalent 1.0.3, errno 0.3.14, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.4.4, hashbrown 0.17.2, indexmap 2.15.0, itoa 1.0.19, jiff 1.1.1, jiff-core 1.1.1, jiff-static 1.1.1, js-sys 0.3.107, log 0.4.35, memchr 2.8.4, mio 1.2.6, pastey 0.2.3, percent-encoding 2.3.2, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro2 1.0.107, quote 1.0.47, r-efi 7.2.0, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustversion 1.0.23, schemars 1.2.3, schemars_derive 1.2.3, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, signal-hook-registry 1.4.8, slab 0.4.12, socket2 0.6.7, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, tinyvec 1.13.3, tokio-macros 2.7.2, tokio-util 0.7.20, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37, unicode-general-category 1.1.0, unicode-ident 1.0.27, unicode-normalization 0.1.26, uuid 1.29.3, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, windows-link 0.2.1, windows-sys 0.61.2, zmij 1.0.23.
+  `libc 0.2.191` (`killpg` to kill a child's process group, `prctl`/`getppid` in the child before exec, and `getpwuid_r` to find the passwd home directory; the only `unsafe` code in `src/`, each use commented; the Core forbids `unsafe` through `[lints.rust]`).
+- `Cargo.lock` holds 71 registry packages (4 direct, 67 transitive; 56 are
+  compiled on x86_64 Linux and 63 on any target; 8 lock entries come only from
+  features that are not enabled). Transitive: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.20, equivalent 1.0.3, errno 0.3.14, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.4.4, hashbrown 0.17.2, indexmap 2.15.0, itoa 1.0.19, jiff 1.1.1, jiff-core 1.1.1, jiff-static 1.1.1, js-sys 0.3.107, log 0.4.35, memchr 2.8.4, mio 1.2.6, pastey 0.2.3, percent-encoding 2.3.2, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro2 1.0.107, quote 1.0.47, r-efi 7.2.0, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustversion 1.0.23, schemars 1.2.3, schemars_derive 1.2.3, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, signal-hook-registry 1.4.8, slab 0.4.12, socket2 0.6.7, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, tinyvec 1.13.3, tokio-macros 2.7.2, tokio-util 0.7.20, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37, unicode-general-category 1.1.0, unicode-ident 1.0.27, unicode-normalization 0.1.26, uuid 1.29.3, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, windows-link 0.2.1, windows-sys 0.61.2, zmij 1.0.23.
 - Licenses in the lock are permissive: MIT, Apache-2.0 and combinations, Zlib,
   Unlicense, one `MIT OR Apache-2.0 OR LGPL-2.1-or-later` (the permissive option
   applies) and Unicode-3.0 data. The adapter itself is Apache-2.0.
 - OSV (`https://api.osv.dev/v1/querybatch`, read-only, crate name and version
   only, no project data) was queried for all 71 packages of the final lock on
-  2026-12-15: 0 advisories. This is a point-in-time check, not a guarantee.
+  2026-12-15: 0 advisories. A fresh clone of the RustSec advisory database (commit
+  `08315c0`, 2026-12-15) listed 27 historical advisories on 12 of these crates,
+  none affecting the locked versions (semver comparison, not `cargo audit`).
+  These are point-in-time checks of known advisories, not a guarantee.
   The Core remains dependency-free; the MCP package is **not**. Do not describe
   the ecosystem as dependency-free.
 
@@ -317,8 +323,11 @@ the same shape as the Claude Code example).
 
 What the runs do and do not show:
 
-- Only `hpq_version` and `hpq_scan` were invoked by real clients. The other
-  eight tools were verified over stdio against the CLI by a scripted client.
+- In the S21 qualification (2026-12-15) Claude Code invoked all ten tools;
+  Codex invoked `hpq_scan`, `hpq_migrate_analyze`, `hpq_risk_assess`,
+  `hpq_policy_check` and `hpq_ci_report`; OpenCode invoked `hpq_scan`. Tools not
+  listed for a client were not invoked by it. All ten were also verified over
+  stdio against the CLI by a scripted client.
 - The server refused outside and absolute paths in all three clients, and all
   three reported an incomplete scan as INCOMPLETE.
 - Agents report instructions embedded in scanned files inconsistently (the same
@@ -351,10 +360,10 @@ result of an incomplete scan (the result is abbreviated):
 - Not a sandbox; path checks are not race-free (see above); the Core, its
   directory and the root are trusted.
 - One call at a time, nine in flight at most; large outputs stop at the cap.
-- Linux-focused: process groups and `/proc`-based tests are Unix-specific;
-  other platforms are untested.
-- Only three clients were exercised, and only two of the ten tools through a
-  real client; the SDK also negotiates revisions that only a scripted client
+- Linux only: the child setup uses `prctl(PR_SET_PDEATHSIG)`, so the adapter
+  does not compile on other platforms (reviewed in the libc sources, not built).
+- Only three clients were exercised (Claude Code for all ten tools, Codex for
+  five, OpenCode for one); the SDK also negotiates revisions that only a scripted client
   exercised. SIGKILL of the server is covered for the direct child only.
 - Dependencies come from crates.io and are checked only by the lock plus a
   point-in-time OSV query.

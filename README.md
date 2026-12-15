@@ -255,9 +255,9 @@ that exposes ten read-only commands as typed tools inside one workspace root. It
 has its own dependencies (the official Rust SDK); the Core stays dependency-free.
 See [docs/MCP.md](docs/MCP.md) for build, startup, schemas, limits and trust
 assumptions. Claude Code 2.1.347, codex-cli 0.175.0 and OpenCode 1.19.0 were exercised on
-2026-12-15 with synthetic fixtures (exact configurations in that document); only
-`hpq_version` and `hpq_scan` were invoked by real clients, and Cursor is
-untested. The Core binary and its directory must be trusted and not writable by
+2026-12-15 with synthetic fixtures (exact configurations in that document).
+Claude Code invoked all ten tools, Codex five and OpenCode one; Cursor is
+untested. See [docs/AGENT-QUALIFICATION.md](docs/AGENT-QUALIFICATION.md). The Core binary and its directory must be trusted and not writable by
 untrusted parties.
 
 **Limitations.** Skill instructions are not a sandbox: a model can ignore or
