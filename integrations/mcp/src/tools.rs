@@ -247,7 +247,7 @@ fn field_schema(f: &Field) -> Value {
             json!({"type":"string","minLength":1,"maxLength":32,"pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,31}$","description":"Registry algorithm identifier, for example RSA or ML-KEM-768."})
         }
         Kind::Path => {
-            json!({"type":"string","minLength":1,"maxLength":512,"description":"Directory relative to the workspace root; \".\" is the root. Absolute paths, .., ~ and symbolic links are refused."})
+            json!({"type":"string","minLength":1,"maxLength":512,"description":"Directory relative to the workspace root, at most 512 bytes (UTF-8); \".\" is the root. Absolute paths, .., ~ and symbolic links are refused."})
         }
         Kind::Int(lo, hi) => {
             json!({"type":"integer","minimum":lo,"maximum":hi,"description":"Whole years."})

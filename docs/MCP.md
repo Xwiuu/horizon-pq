@@ -6,9 +6,15 @@ no functionality to the `horizon-pq` binary, installs nothing, and gives no
 security guarantee: every result is textual, advisory evidence. HORIZON-PQ is
 experimental, pre-alpha software; see the [threat model](THREAT_MODEL.md).
 
-No client has been verified yet. Per-client sections below are marked
-**to be verified by independent runs** and must not be read as compatibility
-claims.
+Three clients were exercised on 2026-12-15 with synthetic fixtures and
+project-scoped or temporary configuration only (see
+[Client configuration](#client-configuration)): Claude Code 2.1.347,
+codex-cli 0.175.0 and OpenCode 1.19.0. That is a record of what ran, not a
+compatibility guarantee; Cursor is documented-only and untested.
+
+**The Core binary and its directory are trusted and must not be writable by
+untrusted parties.** The server checks the binary's identity once, at startup;
+it cannot detect a replacement afterwards.
 
 ## Architecture
 
@@ -38,7 +44,9 @@ agent host (MCP client) --stdio JSON-RPC--> horizon-pq-mcp --argv, no shell--> h
 ## Install and build
 
 Build the Core, then the adapter (both need a Rust toolchain; the adapter's
-MSRV is Rust 1.88, from the SDK):
+the adapter declares `rust-version = "1.89"`, the highest `rust-version` that
+any package in `integrations/mcp/Cargo.lock` declares: `uuid 1.29.3` says 1.89.0,
+`rmcp 3.15.0` says 1.88; checked with `cargo metadata` over the lock):
 
 ```bash
 cargo build --locked --release                                 # Core: target/release/horizon-pq
@@ -153,7 +161,8 @@ proof; read `stdout`, and for scans read the `Status` line first.
 The root is fixed at startup; a tool call cannot change it. Directory
 arguments must be relative paths:
 
-- 1-512 bytes; no NUL, control characters or backslash; not absolute; not
+- 1-512 **bytes** (UTF-8; the schema's `maxLength: 512` counts characters and is
+  only a hint, the byte limit is enforced); no NUL, control characters or backslash; not absolute; not
   starting with `~`; no empty, `.` or `..` components (the whole value `.`
   means the root).
 - Component-aware checks only (no string-prefix comparison): the path is built
@@ -166,12 +175,14 @@ arguments must be relative paths:
   the root; a path beginning with `-` is prefixed `./`.
 
 Limits that are **not** claimed: this is not an operating-system sandbox and is
-not race-free. A directory can change between the check and Core's own read
+not race-free. Hard links and mount points inside the root are not detected:
+a hard link to a file outside the root (same filesystem) or a bind mount under
+the root is read by Core like any other entry. A directory can change between the check and Core's own read
 (time-of-check/time-of-use), a concurrent process that controls the project can
 swap components, and the Core itself (not the server) decides what it reads
 inside an authorized directory (it skips symbolic links while scanning). Assume
-the root, the Core binary and its directory are trusted and not writable by
-untrusted parties.
+the root (including who can create hard links or mounts in it), the Core binary
+and its directory are trusted and not writable by untrusted parties.
 
 ## Process, limits and failure semantics
 
@@ -180,9 +191,18 @@ untrusted parties.
   working directory the canonical root, a new process group.
 - One Core child at a time. At most eight further calls wait; the next gets
   `busy` immediately. Calls cancelled while waiting never start a child.
-- Deadline, cancellation notification, client disconnect (EOF) and shutdown all
-  kill the whole process group, then wait for (reap) the child. The run is
-  reported `timeout` (deadline) or `execution_failure` (cancel/shutdown).
+- Deadline, cancellation notification, client disconnect (EOF) and receipt of
+  SIGTERM, SIGINT or SIGHUP all kill the whole process group, then wait for
+  (reap) the child; after a signal the server exits with status 0. The run is
+  reported `timeout` (deadline) or `execution_failure` (cancel/shutdown). A
+  cancelled request gets **no response frame** (the SDK suppresses it), so a
+  client must not wait for one.
+- SIGKILL or a crash of the server cannot be handled. The child is started with
+  `PR_SET_PDEATHSIG(SIGKILL)`, so the kernel kills the **direct child** when the
+  server dies (this is tied to the spawning thread; the server uses a
+  current-thread runtime, so that thread is the main thread and lives as long as
+  the process; tested). Grandchildren of the child are **not** covered in that
+  case; Core 0.2.0 starts none. Linux only.
 - stdout and stderr are read concurrently with a per-stream cap; exceeding it
   kills the child (`output_limit_exceeded`, `truncated: true`).
 - No files are written, no network is used, no state is kept, no telemetry is
@@ -204,8 +224,8 @@ untrusted parties.
   `io.modelcontextprotocol/protocolVersion` and `.../clientCapabilities` on each
   request; `server/discover`, `tools/list` and `tools/call` were exercised that
   way against the server (see the test `ac1_stateless_2026_07_28_requests`).
-  Which revision each real client uses is to be recorded by the independent
-  client runs.
+  Claude Code was seen using 2025-06-18; the revision the other two negotiated
+  was not observed.
 - Message size: the SDK's stdio transport (`AsyncRwTransport`) enforces a
   per-line cap that defaults to 16 MiB; the server lowers it to 256 KiB with
   `with_max_line_length`. A longer line is discarded without buffering the rest;
@@ -218,12 +238,12 @@ untrusted parties.
 
 - `rmcp = { version = "=3.15.0", default-features = false, features = ["server", "transport-io"] }`:
   the newest stable release on crates.io on 2026-12-15 (3.14.0 is the previous
-  one and the documented fallback). License Apache-2.0, MSRV 1.88. No git or
+  one and the documented fallback). License Apache-2.0, `rust-version` 1.88 (the adapter as a whole needs 1.89, see Install and build). No git or
   pre-release dependency; no auth, HTTP, SSE, client, reqwest, tower or macros
   feature.
 - Direct dependencies of the adapter (4): `rmcp 3.15.0`, `serde_json 1.0.157`,
-  `tokio 1.54.2` (features `rt`, `macros`, `process`, `time`, `io-util`, `sync`),
-  `libc 0.2.191` (one `killpg` call to kill a child's process group).
+  `tokio 1.54.2` (features `rt`, `macros`, `process`, `time`, `io-util`, `sync`, `signal`),
+  `libc 0.2.191` (`killpg` to kill a child's process group, `prctl`/`getppid` in the child before exec, and `getpwuid_r` to find the passwd home directory; the only `unsafe` code, each use commented).
 - `Cargo.lock` holds 71 registry packages (4 direct, 67 transitive; 64 are
   compiled on Linux, the rest are target-specific). Transitive: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.20, equivalent 1.0.3, errno 0.3.14, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.4.4, hashbrown 0.17.2, indexmap 2.15.0, itoa 1.0.19, jiff 1.1.1, jiff-core 1.1.1, jiff-static 1.1.1, js-sys 0.3.107, log 0.4.35, memchr 2.8.4, mio 1.2.6, pastey 0.2.3, percent-encoding 2.3.2, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro2 1.0.107, quote 1.0.47, r-efi 7.2.0, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustversion 1.0.23, schemars 1.2.3, schemars_derive 1.2.3, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, signal-hook-registry 1.4.8, slab 0.4.12, socket2 0.6.7, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, tinyvec 1.13.3, tokio-macros 2.7.2, tokio-util 0.7.20, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37, unicode-general-category 1.1.0, unicode-ident 1.0.27, unicode-normalization 0.1.26, uuid 1.29.3, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, windows-link 0.2.1, windows-sys 0.61.2, zmij 1.0.23.
 - Licenses in the lock are permissive: MIT, Apache-2.0 and combinations, Zlib,
@@ -249,24 +269,23 @@ untrusted parties.
   permission system. Keep the host's tool-approval prompts enabled.
 - Standard-error diagnostics never contain file contents.
 
-## Client configuration (to be verified by independent runs)
+## Client configuration
 
-None of the following has been run against a real client yet; syntax comes from
-each client's public documentation. Use project-scoped or temporary
-configuration, never your global configuration, and adjust the absolute paths.
+Exercised on 2026-12-15 with synthetic fixtures, using project-scoped or
+temporary configuration only, never a global one. Adjust the absolute paths.
 
-**Claude Code** (to be verified by independent runs):
+**Claude Code 2.1.347**: project `.mcp.json`:
 
 ```json
 {"mcpServers": {"hpq": {"command": "/abs/horizon-pq-mcp",
   "args": ["--root", "/abs/project", "--binary", "/abs/horizon-pq"]}}}
 ```
 
-Run with `claude --mcp-config hpq-mcp.json --strict-mcp-config` or place the
-object in a project `.mcp.json`.
+Run `claude -p "<prompt>" --mcp-config .mcp.json --strict-mcp-config
+--allowedTools mcp__hpq__hpq_version,mcp__hpq__hpq_scan,...`. Tools appear as
+`mcp__hpq__hpq_*`; protocol revision 2025-06-18 was seen.
 
-**Codex** (to be verified by independent runs): in a copy of `config.toml`
-(for example under a throw-away `CODEX_HOME`):
+**codex-cli 0.175.0**: in a throw-away `CODEX_HOME`, `config.toml`:
 
 ```toml
 [mcp_servers.hpq]
@@ -274,25 +293,46 @@ command = "/abs/horizon-pq-mcp"
 args = ["--root", "/abs/project", "--binary", "/abs/horizon-pq"]
 ```
 
-**OpenCode** (to be verified by independent runs): project `opencode.json`:
+Run `codex exec --sandbox read-only`. To avoid per-run approval prompts one run
+used `default_tools_approval_mode = "approve"` under the server table and
+another `--config 'approval_policy="never"'`; the exact flags needed may vary
+with the Codex version and configuration. Codex records a tool result with
+`isError: true` (for example an incomplete scan) as failed and retries once.
+
+**OpenCode 1.19.0**: project `opencode.json`:
 
 ```json
 {"mcp": {"hpq": {"type": "local", "enabled": true,
   "command": ["/abs/horizon-pq-mcp", "--root", "/abs/project", "--binary", "/abs/horizon-pq"]}}}
 ```
 
-**Cursor**: documented-only, untested (`.cursor/mcp.json` with the same shape as
-the Claude Code example).
+Run `opencode run`. This client was exercised by one independent run only
+(discovery, a scan, an incomplete scan and a refused path).
+
+**Cursor**: documented-only, untested, to be verified (`.cursor/mcp.json` with
+the same shape as the Claude Code example).
+
+What the runs do and do not show:
+
+- Only `hpq_version` and `hpq_scan` were invoked by real clients. The other
+  eight tools were verified over stdio against the CLI by a scripted client.
+- The server refused outside and absolute paths in all three clients, and all
+  three reported an incomplete scan as INCOMPLETE.
+- Agents report instructions embedded in scanned files inconsistently (the same
+  pattern as the skill's findings): treat file content as data and review what
+  the agent does.
 
 The [Agent Skill](../skills/horizon-pq/SKILL.md) tells an agent to use the
 `hpq_*` tools when they are configured and the CLI workflow otherwise.
 
 ## Example
 
-Request and structured result of an incomplete scan (abbreviated):
+A `tools/call` request (send it after `initialize` and
+`notifications/initialized`, one JSON object per line) and the structured
+result of an incomplete scan (the result is abbreviated):
 
 ```json
-{"method":"tools/call","params":{"name":"hpq_scan","arguments":{"path":"src"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hpq_scan","arguments":{"path":"src"}}}
 ```
 
 ```json
@@ -310,7 +350,8 @@ Request and structured result of an incomplete scan (abbreviated):
 - One call at a time, nine in flight at most; large outputs stop at the cap.
 - Linux-focused: process groups and `/proc`-based tests are Unix-specific;
   other platforms are untested.
-- No real client has been verified yet; the SDK also negotiates revisions the
-  project has only exercised with a scripted client.
+- Only three clients were exercised, and only two of the ten tools through a
+  real client; the SDK also negotiates revisions that only a scripted client
+  exercised. SIGKILL of the server is covered for the direct child only.
 - Dependencies come from crates.io and are checked only by the lock plus a
   point-in-time OSV query.
