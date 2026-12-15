@@ -264,3 +264,52 @@ fn ac6_configuration_is_not_taken_from_the_environment() {
     assert_eq!(code, Some(2));
     assert!(out.is_empty());
 }
+
+/// The home directory from the passwd database, as the server sees it.
+fn passwd_home() -> Option<std::path::PathBuf> {
+    use std::ffi::CStr;
+    let mut buf = vec![0u8; 16384];
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut res: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: buffers outlive the call; pw_dir is read before `buf` is dropped.
+    unsafe {
+        if libc::getpwuid_r(
+            libc::geteuid(),
+            &mut pwd,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut res,
+        ) != 0
+            || res.is_null()
+        {
+            return None;
+        }
+        let dir = CStr::from_ptr(pwd.pw_dir).to_str().ok()?.to_string();
+        std::path::Path::new(&dir).canonicalize().ok()
+    }
+}
+
+#[test]
+fn sec02_home_refusal_does_not_depend_on_the_home_variable() {
+    let Some(home) = passwd_home().filter(|h| h.parent().is_some()) else {
+        eprintln!("skipped: no usable passwd home directory");
+        return;
+    };
+    let core = s(&core_bin());
+    for root in [home.clone(), home.parent().unwrap().to_path_buf()] {
+        if root.parent().is_none() {
+            continue;
+        }
+        let args = vec![
+            "--root".to_string(),
+            s(&root),
+            "--binary".to_string(),
+            core.clone(),
+        ];
+        refuse(
+            &args,
+            Path::new("/nonexistent"),
+            "root is the passwd home (HOME bogus)",
+        );
+    }
+}
