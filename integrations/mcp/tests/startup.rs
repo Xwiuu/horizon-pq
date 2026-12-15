@@ -214,7 +214,14 @@ fn ac6_binary_validation() {
 fn ac6_valid_start_and_patch_versions() {
     let (t, root, home) = base();
     let d = t.dir("fakes");
-    for v in ["0.2.0", "0.2.7", "0.2.15", "0.3.0", "0.3.7", "0.3.123456789"] {
+    for v in [
+        "0.2.0",
+        "0.2.7",
+        "0.2.15",
+        "0.3.0",
+        "0.3.7",
+        "0.3.123456789",
+    ] {
         let p = fake(
             &d,
             &format!("v{v}"),

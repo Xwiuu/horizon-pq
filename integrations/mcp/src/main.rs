@@ -181,7 +181,7 @@ async fn check_binary(
         stop,
     )
     .await;
-    let Some(line) = core_version_line(&o.status, &o.stdout) else {
+    let Some(line) = core_version_line(o.status, &o.stdout) else {
         fail("--binary is not HORIZON-PQ 0.2.x or 0.3.x");
     };
     (canonical, line.to_string())
