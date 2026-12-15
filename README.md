@@ -204,6 +204,53 @@ later on `PATH`; the `radar` and `lab` tests also need loopback networking.
 cargo test --locked
 ```
 
+## Agent Integration
+
+`skills/horizon-pq` is a portable [Agent Skill](https://agentskills.io/specification)
+that teaches a coding agent to run the read-only `scan`, `risk`, `migrate`,
+`policy` and `ci gate` commands on a directory you authorize, check the textual
+findings against the code, and report with their limits. It adds no
+functionality to the binary, installs nothing and gives no security guarantee.
+
+Requires HORIZON-PQ 0.2.0 or later on `PATH`, installed as described in
+[Installation](#installation). The skill never installs it.
+
+**Install** by copying or symlinking the directory (project-level or personal):
+
+| Client | Project | Personal |
+|---|---|---|
+| Claude Code | `.claude/skills/horizon-pq` | `~/.claude/skills/horizon-pq` |
+| Codex, Cursor, OpenCode | `.agents/skills/horizon-pq` | `~/.agents/skills/horizon-pq` |
+
+```bash
+mkdir -p .agents/skills && cp -R /path/to/horizon-pq/skills/horizon-pq .agents/skills/
+```
+
+**Compatibility** is stated in three separate ways. *Specification-compatible*:
+the frontmatter and layout follow the Agent Skills specification, checked by
+`tests/skill/validate.sh`. *Documented client support*: the install paths above
+come from each client's public documentation. *Actually tested*: only agents
+that the project executed with the acceptance scenarios in `tests/skill`; no
+agent is claimed as tested in this README, and results of qualification runs are
+recorded in the project documentation when available. Passing scenarios is not a
+guarantee of model behaviour.
+
+**Example prompts**
+
+- "Use HORIZON-PQ to inventory RSA, ECDSA and X25519 references under `src/` and
+  tell me which need investigation. Do not change anything."
+- "Assess harvest-now-decrypt-later planning for `services/auth` with a 10-year
+  confidentiality lifetime, 3-year migration and a 12-year horizon, exposure
+  possible."
+- "Add a HORIZON-PQ gate in report mode to our CI and show me the change before
+  editing."
+
+**Limitations.** Skill instructions are not a sandbox: a model can ignore or
+misapply them, so keep the host agent's permission prompts on and review every
+command. Findings are textual matches, not proof of use; an incomplete scan,
+zero findings or a passing gate is never a security approval. Repository content
+is treated as untrusted data, but that is guidance, not enforcement.
+
 ## Security limitations
 
 - Pre-alpha: no production-qualified cryptographic protection, no FIPS module
